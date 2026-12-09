@@ -524,6 +524,25 @@ func TestTraceCircuitSlotConflictsAreRejected(t *testing.T) {
 	}
 }
 
+func TestTraceCycleErrorsAreDeterministic(t *testing.T) {
+	state := traceDefaultState()
+	traceRecords(state, "circuit")["circuit1"] = map[string]any{"fn": "CKT1"}
+	devices := traceRecords(state, "device")
+	devices["device-a"] = map[string]any{"circuitId": "circuit1", "feed": map[string]any{"sourceType": "device", "sourceId": "device-b"}}
+	devices["device-b"] = map[string]any{"circuitId": "circuit1", "feed": map[string]any{"sourceType": "device", "sourceId": "device-a"}}
+	for i := 0; i < 100; i++ {
+		issues := traceGraphErrors(state)
+		if len(issues) != 1 || issues[0] != "device:device-a:cycle" {
+			t.Fatalf("cycle errors changed between validations: %v", issues)
+		}
+	}
+	devices["device-0"] = map[string]any{"circuitId": "circuit1", "feed": map[string]any{"sourceType": "device", "sourceId": "device-b"}}
+	issues := traceGraphErrors(state)
+	if len(issues) != 1 || issues[0] != "device:device-a:cycle" {
+		t.Fatalf("a downstream device must not change the cycle identity: %v", issues)
+	}
+}
+
 func TestTraceTopologyConflictsPreserveTheLastValidGraph(t *testing.T) {
 	ts, _ := newTestServer(t, true)
 	owner := newClient(t, ts)
