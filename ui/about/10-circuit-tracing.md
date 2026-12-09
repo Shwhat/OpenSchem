@@ -54,6 +54,7 @@ Optional device details can be left unknown. Feed source and verification are se
 
 ## Offline work and conflicts
 
+- The server is checked every 15 seconds for trace updates from other devices. Background synchronization preserves unfinished form entries, focus, text selection, expanded sections and scroll position. Submit a form to save its entries; unfinished entries are not synchronized.
 - The trace view shows saved, pending, syncing, offline, conflict and error states. Use **Sync now** after reconnecting.
 - Operation IDs make confirmed updates safe to retry. Local pending operations remain available until acknowledged.
 - Independent field edits can merge. A same-field conflict shows both values and requires a choice. The application does not silently choose one.

@@ -2,6 +2,10 @@
 
 The installed version is shown at the top of this guide.
 
+## 1.23.1 (2026-12-09): Trace form synchronization fix
+
+- Fixed: background trace synchronization resets unfinished forms every 15 seconds. Form entries, focus, text selection, expanded sections and scroll position remain in place during synchronization.
+
 ## 1.23.0 (2026-12-08): Residential circuit tracing
 
 - Record residential panels, circuits, rooms, devices, explicit feeds, verification, shared boxes and device images.

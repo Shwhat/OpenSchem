@@ -218,4 +218,8 @@ Library.zip holds symbol libraries, not part libraries: IEC_single_symbol, IEC_s
 
 ## Where we left off
 
+The 1.23.1 local patch preserves unfinished trace forms, focus, text selection, expanded sections and scroll position during the 15-second server poll, manual synchronization and connectivity redraws. Synchronization remains active; unsubmitted entries remain local to the open form. Regression tests are in `tests/suites/91-server.mjs`. No keyboard shortcuts or demo data change.
+
+Validation: `npm test` passed 263 tests, `npm test -- 55-trace` passed 27, `npm test -- 91-server` passed 23, and `go test ./...` passed. The optional external DXF reader check was skipped because ezdxf is unavailable. On this Windows machine, use `python` for the About generator; Go and openpyxl were supplied from existing temporary tool caches without changing dependencies. Built `build/openschem.html` and Linux amd64/arm64 server binaries named `build/openschem-1.23.1-linux-<arch>`. Push and merge are authorized. The existing main workflow publishes the container images after integration; no live server update has been performed.
+
 1.22.0 (About guide) is committed (dafe7e8) and pushed to `main`; GitHub Actions publishes the images. Waiting for my testing. Manufacturer part library import is on hold.

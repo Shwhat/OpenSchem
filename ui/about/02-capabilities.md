@@ -19,6 +19,7 @@ This page lists what OpenSchem does in the current version, followed by what is 
 - Residential circuit tracing with stable panels, circuits, rooms, devices, explicit feeds, separate verification state, shared boxes and device images.
 - Editable, paginated schematic generation, floor-plan placement, offline capture and a Trace status report with CSV export.
 - Observed loads feed existing reports; unrecorded loads and missing run lengths remain explicitly unknown.
+- Background trace synchronization preserves unfinished forms while receiving updates from other devices.
 
 ### Floor plans
 

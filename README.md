@@ -36,6 +36,7 @@ This branch runs OpenSchem as a web server in a Docker container (amd64 and arm6
 - Page types: schematic, single-line and pneumatic. Single-line pages have no wire numbers and stay out of the connection list
 - Residential symbols (breakers, switches, dimmers, outlets, lights, fans, detectors, panels)
 - Residential circuit tracing records panels, breakers, rooms, devices, feeds, verification and shared boxes by stable project identity. It supports device images, floor-plan linking, offline capture and a Trace status report.
+- Background trace synchronization checks for updates every 15 seconds without resetting unfinished forms.
 - Generate editable, paginated native schematic pages from trace records. Wires are drawn only for explicit, valid terminal mappings; unknown feeds and incomplete observations stay visibly unresolved.
 - User symbols have a Library field (IEC, NFPA, Pneumatic, Residential) that files them with a standard
 - Device tagging with =Function +Location -Device, automatic device and contact numbering, contact mirrors and cross-references
