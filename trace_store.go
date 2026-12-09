@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -384,16 +385,24 @@ func traceGraphErrors(state map[string]any) []string {
 		}
 	}
 	visiting, visited := map[string]bool{}, map[string]bool{}
+	stack := []string{}
 	var visit func(string)
 	visit = func(id string) {
 		if visiting[id] {
-			errorsFound = append(errorsFound, "device:"+id+":cycle")
+			cycleID := id
+			for i := len(stack) - 1; i >= 0 && stack[i] != id; i-- {
+				if stack[i] < cycleID {
+					cycleID = stack[i]
+				}
+			}
+			errorsFound = append(errorsFound, "device:"+cycleID+":cycle")
 			return
 		}
 		if visited[id] {
 			return
 		}
 		visiting[id] = true
+		stack = append(stack, id)
 		device := traceObject(devices[id])
 		feed := traceObject(device["feed"])
 		if feed != nil && feed["sourceType"] == "device" {
@@ -402,14 +411,22 @@ func traceGraphErrors(state map[string]any) []string {
 				visit(source)
 			}
 		}
+		stack = stack[:len(stack)-1]
 		delete(visiting, id)
 		visited[id] = true
 	}
-	for id, raw := range devices {
+	deviceIDs := make([]string, 0, len(devices))
+	for id := range devices {
+		deviceIDs = append(deviceIDs, id)
+	}
+	sort.Strings(deviceIDs)
+	for _, id := range deviceIDs {
+		raw := devices[id]
 		if device := traceObject(raw); device != nil && device["deleted"] != true {
 			visit(id)
 		}
 	}
+	sort.Strings(errorsFound)
 	return errorsFound
 }
 
