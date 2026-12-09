@@ -4,7 +4,7 @@ export const tests = {
     await t.open();
     await t.page.click('[data-tab="symbols"]');
     await t.page.fill('#symsearch', 'gfci'); await t.page.waitForTimeout(30);
-    t.eq(await t.eval(() => [...document.querySelectorAll('#tab-symbols .symcard span')].map(s => s.textContent)), ['GFCI breaker', 'GFCI outlet']);
+    t.eq(await t.eval(() => [...document.querySelectorAll('#tab-symbols .symcard span')].map(s => s.textContent)), ['GFCI breaker', 'GFCI breaker 2P', 'GFCI outlet']);
     await t.page.fill('#symsearch', ''); await t.page.click('[data-symcat="Protection"]');
     t.eq(await t.eval(() => PREFS.symOpen.Protection), false);
   },

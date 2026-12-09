@@ -7,7 +7,11 @@ async function api(method, url, body) {
   const o = { method, headers: { 'X-OpenSchem': '1' } };
   if (body !== undefined) { o.headers['Content-Type'] = 'application/json'; o.body = typeof body === 'string' ? body : JSON.stringify(body); }
   const r = await fetch(url, o);
-  if (r.status === 401) { location.href = '/login'; throw new Error('You are signed out.'); }
+  if (r.status === 401) {
+    const returnTo = location.pathname + location.search + location.hash;
+    location.href = '/login?return=' + encodeURIComponent(returnTo);
+    throw new Error('You are signed out.');
+  }
   const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
   if (!r.ok) { const e = new Error((j && j.error) || 'Server error ' + r.status); e.status = r.status; e.data = j; throw e; }
   return j;
@@ -31,7 +35,10 @@ const host = {
     if (!this.srv.readOnly) await this.lock(true);
     if (typeof updateTitle === 'function') updateTitle();
   },
-  url(id) { if (this.has) try { history.replaceState(null, '', id ? '?p=' + id : location.pathname); } catch (e) {} },
+  url(id) { if (this.has) try {
+    const hash = id ? location.hash : '';
+    history.replaceState(null, '', (id ? `?p=${encodeURIComponent(id)}&u=${encodeURIComponent(this.user.id)}` : location.pathname) + hash);
+  } catch (e) {} },
   async lock(first) {
     const s = this.srv; if (!s || s.access === 'view') return;
     try { await api('POST', `/api/projects/${s.id}/lock`); s.lockedBy = ''; if (s.readOnly && s.access !== 'view') { s.readOnly = false; flash('You can edit this project again'); } }
@@ -103,7 +110,19 @@ const host = {
     if (!this.has) return null;
     const id = new URLSearchParams(location.search).get('p'); if (!id) return null;
     try { const r = await api('GET', '/api/projects/' + encodeURIComponent(id)); this.pending = r.project; return { path: 'srv:' + id, content: r.content }; }
-    catch (e) { this.url(''); flash('That project could not be opened: ' + e.message); return null; }
+    catch (e) {
+      if ((!e.status || e.status >= 500) && typeof traceCachedProject === 'function') {
+        try {
+          const cached = await traceCachedProject(id);
+          if (cached && cached.content) {
+            this.pending = cached.project || { id, access: 'edit', readOnly: false, rev: 0 };
+            flash('Connection unavailable. Opened the last saved copy from this device; trace edits will queue for synchronization.');
+            return { path: 'srv:' + id, content: cached.content };
+          }
+        } catch (cacheError) { flash('Offline project cache could not be opened: ' + cacheError.message); }
+      }
+      this.url(''); flash('That project could not be opened: ' + e.message); return null;
+    }
   },
 };
 function download(name, content, type = 'application/json') {

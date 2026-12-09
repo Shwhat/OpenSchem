@@ -7,6 +7,7 @@ function deviceLoad(it) {
   const d = SYM[it.sym]; if (!hasLoad(d)) return 0;
   if (it.va != null && it.va !== '') return pnum(it.va);
   const p = partOf(it.part); if (p && p.watts) return pnum(p.watts);
+  if (it.traceLoadUnknown) return null;
   return pnum(loadDefaults()[it.sym] ?? 0);
 }
 const CM = { 14: 4110, 12: 6530, 10: 10380, 8: 16510, 6: 26240, 4: 41740, 3: 52620, 2: 66360, 1: 83690 };
@@ -17,18 +18,26 @@ function circuitInfo(brk) {
   const d = SYM[brk.sym]; const fn = brk.fn || '';
   const volts = d.poles === 2 ? 240 : 120;
   const amps = pnum(brk.amps || d.amps);
-  let load = 0;
-  if (fn) for (const it of allItems()) if (it.fn === fn && it !== brk) load += deviceLoad(it);
+  let load = 0, loadUnknown = false;
+  if (fn) for (const it of allItems()) if (it.fn === fn && it !== brk) {
+    const value = deviceLoad(it);
+    if (value == null) loadUnknown = true;
+    else load += value;
+  }
   if (fn) load += blockLoad(fn);
+  if (loadUnknown) load = null;
   // wire size: the smallest wire (largest AWG number) on the circuit's pages, else the default size
   let awg = 0;
   for (const p of P.pages) if (!isFloor(p) && fn && p.fn === fn) for (const w of p.wires) if (w.awg && +w.awg > awg) awg = +w.awg;
   if (!awg) awg = +(S().defAwg || 14);
   let len = feet(brk.run);
   if (!len && fn) for (const p of P.pages) if (!isFloor(p) && p.fn === fn) for (const c of p.cables || []) len += feet(c.len);
-  const cur = volts ? load / volts : 0;
-  const vd = len && CM[awg] ? (2 * K_CU * cur * len / CM[awg]) / volts * 100 : null;
-  return { fn, volts, amps, load, pct: amps ? load / (amps * volts) * 100 : 0, awg, len, vd, cur };
+  const cur = volts && load != null ? load / volts : null;
+  const vd = len && CM[awg] && cur != null ? (2 * K_CU * cur * len / CM[awg]) / volts * 100 : null;
+  return {
+    fn, volts, amps, load, loadUnknown, pct: amps && load != null ? load / (amps * volts) * 100 : null,
+    awg, len, vd, cur, traceCircuitId: brk.traceCircuitId || '',
+  };
 }
 const fmtPct = v => v == null ? '' : (Math.round(v * 10) / 10) + '%';
 

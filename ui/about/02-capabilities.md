@@ -16,6 +16,9 @@ This page lists what OpenSchem does in the current version, followed by what is 
 
 - Circuits and breakers with panel schedules, load calculation, voltage drop and printable breaker labels.
 - Devices shared between the schematic and the floor plan, with switch legs and a circuit legend.
+- Residential circuit tracing with stable panels, circuits, rooms, devices, explicit feeds, separate verification state, shared boxes and device images.
+- Editable, paginated schematic generation, floor-plan placement, offline capture and a Trace status report with CSV export.
+- Observed loads feed existing reports; unrecorded loads and missing run lengths remain explicitly unknown.
 
 ### Floor plans
 

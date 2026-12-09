@@ -193,11 +193,11 @@ function sortPages() {
 }
 const fl = (fn, loc) => (fn ? '=' + fn : '') + (loc ? '+' + loc : '');
 const pageName = pg => pg.report ? pg.title + (pg.sheets > 1 ? ' ' + pg.sheet : '')
-  : pg.kind === 'floor' ? ((levelOf(pg) || {}).name || 'Floor') + '/' + pg.num
+  : pg.tracePageLabel || (pg.kind === 'floor' ? ((levelOf(pg) || {}).name || 'Floor') + '/' + pg.num
   : pg.kind === 'frame' ? ((bldOf(pg) || {}).name || 'Building') + '/' + pg.num
   : pg.kind === 'tile' ? ((tileOf(pg) || {}).name || 'Tile layout') + '/' + pg.num
   : home() ? ([friendlyCkt(pg.fn), niceRoom(pg.loc)].filter(Boolean).join(' · ') || 'Page') + '/' + pg.num
-  : fl(pg.fn, pg.loc) + '/' + pg.num;
+  : fl(pg.fn, pg.loc) + '/' + pg.num);
 const devKey = it => `${it.fn || ''}\u0001${it.loc || ''}\u0001${it.tag || ''}`;
 const fullIdent = it => fl(it.fn, it.loc) + '-' + it.tag;
 function identOnPage(it, pg) {

@@ -96,6 +96,17 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	m.HandleFunc("GET /login", s.loginHTML)
 	m.HandleFunc("GET /{$}", s.appHTML)
+	m.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
+		b, err := assets.ReadFile("ui/sw.js")
+		if err != nil {
+			log.Print(err)
+			http.Error(w, "service worker unavailable", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Write(b)
+	})
 	m.HandleFunc("GET /logo.png", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := assets.ReadFile("web/logo.png")
 		w.Header().Set("Content-Type", "image/png")
@@ -115,6 +126,8 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("POST /api/projects", s.auth(s.createProject))
 	m.HandleFunc("GET /api/projects/{id}", s.auth(s.getProject))
 	m.HandleFunc("PUT /api/projects/{id}", s.auth(s.saveProject))
+	m.HandleFunc("GET /api/projects/{id}/trace", s.auth(s.getTrace))
+	m.HandleFunc("POST /api/projects/{id}/trace/ops", s.auth(s.applyTraceOperations))
 	m.HandleFunc("DELETE /api/projects/{id}", s.auth(s.deleteProject))
 	m.HandleFunc("PUT /api/projects/{id}/shares", s.auth(s.setShares))
 	m.HandleFunc("POST /api/projects/{id}/lock", s.auth(s.lock))
@@ -464,6 +477,47 @@ func (s *server) saveProject(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	sendJSON(w, info)
+}
+
+func (s *server) getTrace(w http.ResponseWriter, r *http.Request, u *User) {
+	trace, assets, err := s.st.GetTrace(u.ID, r.PathValue("id"))
+	if err != nil {
+		storeErr(w, err, nil)
+		return
+	}
+	sendJSON(w, map[string]any{"trace": trace, "assets": assets})
+}
+
+func (s *server) applyTraceOperations(w http.ResponseWriter, r *http.Request, u *User) {
+	var b struct {
+		Operations []traceOperation `json:"operations"`
+	}
+	if err := decodeTraceRequest(http.MaxBytesReader(w, r.Body, maxTraceBody), &b); err != nil {
+		if strings.Contains(err.Error(), "too large") {
+			sendErr(w, http.StatusRequestEntityTooLarge, "trace request too large")
+		} else {
+			sendErr(w, http.StatusBadRequest, "bad trace request")
+		}
+		return
+	}
+	trace, assets, removedAssets, results, err := s.st.ApplyTraceOperations(u.ID, r.PathValue("id"), b.Operations)
+	if err != nil {
+		switch {
+		case errors.Is(err, errForbidden):
+			sendErr(w, http.StatusForbidden, "You do not have permission to edit this project's trace.")
+		case errors.Is(err, errNotFound):
+			sendErr(w, http.StatusNotFound, "Project not found.")
+		case errors.As(err, new(traceLimitError)):
+			sendErr(w, http.StatusRequestEntityTooLarge, err.Error())
+		case errors.As(err, new(traceRequestError)):
+			sendErr(w, http.StatusBadRequest, err.Error())
+		default:
+			log.Printf("trace synchronization failed: %v", err)
+			sendErr(w, http.StatusInternalServerError, "Trace changes could not be saved. Your local changes remain queued.")
+		}
+		return
+	}
+	sendJSON(w, map[string]any{"trace": trace, "assets": assets, "removedAssets": removedAssets, "results": results})
 }
 
 func (s *server) deleteProject(w http.ResponseWriter, r *http.Request, u *User) {

@@ -44,6 +44,7 @@ function bomRows() {
     const g = groups.get(key); g.qty++; if (tag && !g.tags.includes(tag)) g.tags.push(tag);
   };
   for (const d of IX.dev.values()) {
+    if (d.items.some(i => i.traceBoxId)) continue;
     const isTerm = d.items.some(i => i.sym === 'term');
     const ident = dispFull(d.fn, d.loc, d.tag);
     if (isTerm) {
@@ -60,6 +61,18 @@ function bomRows() {
     const desc = src.desc ? `${name}, ${src.desc}` : name;
     if (part) add('p:' + part, { part, desc, tech, missing: false, first: src }, ident);
     else add('d:' + d.key, { part: '', desc, tech, missing: true, first: src }, ident);
+  }
+  for (const box of Object.values(P.trace && P.trace.boxes || {})) {
+    if (box.deleted) continue;
+    const members = (box.members || []).map(id => (P.trace.devices[id] || {}).tag || id);
+    const native = box.nativeId && findItem(box.nativeId);
+    const part = native && native.it && native.it.part || '';
+    const gangs = Math.max(1, Number(box.gangCount) || members.length || 1);
+    const tag = members.length ? members.join(', ') : box.name || box.id;
+    add(part ? 'p:' + part : 'trace-box:' + box.id, {
+      part, desc: `${box.name || 'Shared device box'} (${gangs}-gang)`, tech: '',
+      missing: !part, first: { id: box.nativeId || box.id },
+    }, tag);
   }
   blockBomAdd(add);
   for (const pg of P.pages) for (const c of pg.cables || []) {
@@ -119,9 +132,18 @@ function buildReports() {
   const reps = [];
   for (const [pn, list] of panelRows()) {
     const cols = PS_COLS();
-    const prow = list.map(r => ({ cells: [r.slot, r.circuit, r.brk, r.amps, r.poles, r.type, r.desc, r.rooms, r.load ? String(Math.round(r.load)) : '', r.load ? fmtPct(r.pct) : '', fmtPct(r.vd)], cls: r.pct > 80 || r.vd > 3 ? 'over' : '', goto: r.goto }));
+    const prow = list.map(r => {
+      const hasKnownLoad = r.load != null && (r.load !== 0 || r.traceCircuitId);
+      return { cells: [r.slot, r.circuit, r.brk, r.amps, r.poles, r.type, r.desc, r.rooms,
+        r.load == null ? (r.loadUnknown ? 'Unknown' : '') : hasKnownLoad ? String(Math.round(r.load)) : '',
+        hasKnownLoad && r.pct != null ? fmtPct(r.pct) : '',
+        r.vd == null ? (r.traceCircuitId ? 'Unknown' : '') : fmtPct(r.vd)],
+        cls: r.pct > 80 || r.vd > 3 ? 'over' : '', goto: r.goto };
+    });
+    const incomplete = list.some(r => r.load == null);
     const tot = list.reduce((a, r) => a + (r.load || 0), 0);
-    if (tot) prow.push({ cells: ['', '', '', '', '', '', `Panel total: ${Math.round(tot)} VA, ${Math.round(tot / 240 * 10) / 10} A at 240 V`, '', String(Math.round(tot)), '', ''], cls: 'grp' });
+    if (incomplete) prow.push({ cells: ['', '', '', '', '', '', 'Panel total: incomplete, one or more circuit loads are unknown', '', 'Unknown', '', ''], cls: 'grp' });
+    else if (tot) prow.push({ cells: ['', '', '', '', '', '', `Panel total: ${Math.round(tot)} VA, ${Math.round(tot / 240 * 10) / 10} A at 240 V`, '', String(Math.round(tot)), '', ''], cls: 'grp' });
     const sh = paginate(cols, prow);
     const nm = pn ? dispTag(pn) : '';
     sh.forEach((rws, i) => reps.push({ id: `rep:pnl:${pn}:${i + 1}`, report: 'panel', fn: '', loc: '', num: `${pn || 'PNL'}.${i + 1}`, desc: `Panel schedule ${nm}`.trim(), title: `Panel schedule ${nm}`.trim(), cols, rows: rws, sheet: i + 1, sheets: sh.length, items: [], wires: [] }));

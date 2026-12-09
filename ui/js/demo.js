@@ -7,6 +7,8 @@
 // rafter ties (lapped and with a scab), their lumber lists and building views, four decks, and tile layouts (bath and kitchen floors,
 // a backsplash, a shower wall, a patio, a hexagon laundry floor and a shed wall). The NFPA demo is the IEC demo converted
 // to NFPA symbols and device letters.
+// Residential tracing also includes a branched, paginated circuit, an explicitly unknown feed,
+// a box shared across circuits and a sample device image. Keep it covered in 05-demo.mjs.
 // When a feature is added, add it here too and to the demo coverage test (tests/suites/05-demo.mjs).
 function buildDemo(std = 'IEC') {
   const p = demoIndustrial(); const h = demoHome();
@@ -204,8 +206,73 @@ function buildDemo(std = 'IEC') {
   TL('Laundry floor', 'floor', { kind: 'room', level: lv.id, room: room('Laundry') }, { w: 8 * IN_MM, pattern: 'hex', minCut: 2 * IN_MM });
   TL('Patio', 'floor', { kind: 'typed', pts: [[0, 0], [16 * 12 * IN_MM, 0], [16 * 12 * IN_MM, 8 * 12 * IN_MM], [8 * 12 * IN_MM, 8 * 12 * IN_MM], [8 * 12 * IN_MM, 14 * 12 * IN_MM], [0, 14 * 12 * IN_MM]] }, { w: 8 * IN_MM, pattern: 'versailles', joint: 3 / 8 * IN_MM, thick: IN_MM, perBox: 6, waste: 12 });
   TL('Shed workbench wall', 'wall', { kind: 'fwall', bld: shed.id, wall: 'back', face: 'in' }, { w: 8 * IN_MM, h: 4 * IN_MM, pattern: 'basket', start: 'point', pt: [30 * IN_MM, 40 * IN_MM], balance: false, on: 'tile' }).z0 = 34 * IN_MM;
+  demoTrace(p);
   sortPages();
   return p;
+}
+
+function demoTrace(p) {
+  P = p;
+  const level = p.levels[0], rooms = {};
+  for (const floorRoom of level.rooms) {
+    const id = traceId();
+    rooms[floorRoom.name] = { id, name: floorRoom.name, area: level.name, order: Object.keys(rooms).length };
+    P.trace.rooms[id] = rooms[floorRoom.name];
+    floorRoom.traceRoomId = id;
+  }
+  const panel = traceActive(P.trace.panels).find(x => x.tag === 'PNL1');
+  const addCircuit = (fn, slot, description) => {
+    const id = traceId();
+    const circuit = { id, fn, panelId: panel.id, slot, amps: '20', poles: 1, protection: 'Standard',
+      protectionSource: 'breaker', description, breakerId: traceNewNativeId('circuit', id) };
+    P.trace.circuits[id] = circuit;
+    return circuit;
+  };
+  const branch = addCircuit('CKT6', '7', 'Kitchen and dining receptacle branch');
+  const lighting = addCircuit('CKT7', '8', 'Kitchen and dining lighting');
+  const devices = [];
+  const addDevice = (circuit, type, tag, room, feed, order, verified = false) => {
+    const id = traceId();
+    const device = { id, circuitId: circuit.id, type, roomId: rooms[room].id, location: room, feed,
+      verified, details: {}, control: {}, tag, order, nativeId: traceNewNativeId('device', id) };
+    P.trace.devices[id] = device;
+    devices.push(device);
+    return device;
+  };
+  const gfci = addDevice(branch, 'gfci', 'TRC1', 'Kitchen',
+    { sourceType: 'panel', sourceId: panel.id, conductors: [{ fromPort: 'LOAD', toPort: 'LINE H', role: 'H' }] }, 0);
+  const counterLeft = addDevice(branch, 'receptacle', 'TRC2', 'Kitchen',
+    { sourceType: 'device', sourceId: gfci.id, conductors: [{ fromPort: 'LOAD H', toPort: 'H', role: 'H' }] }, 1, true);
+  addDevice(branch, 'receptacle', 'TRC3', 'Kitchen',
+    { sourceType: 'device', sourceId: gfci.id, conductors: [{ fromPort: 'LOAD H', toPort: 'H', role: 'H' }] }, 2);
+  addDevice(branch, 'half-switched', 'TRC4', 'Dining',
+    { sourceType: 'device', sourceId: counterLeft.id }, 3);
+  const feedSources = [counterLeft.id, counterLeft.id, devices[2].id, devices[2].id];
+  const types = ['light', 'switch3', 'switch3', 'receptacle', 'receptacle', 'fan-light', 'junction', 'smoke-co'];
+  for (let i = 0; i < types.length; i++) {
+    const feed = i === types.length - 1
+      ? { sourceType: 'unknown' }
+      : { sourceType: 'device', sourceId: feedSources[i % feedSources.length] };
+    addDevice(branch, types[i], `TRC${i + 5}`, i < 4 ? 'Kitchen' : 'Dining', feed, i + 4);
+  }
+  const switchDevice = addDevice(lighting, 'switch', 'TRC13', 'Kitchen', { sourceType: 'panel', sourceId: panel.id }, 0);
+  const boxId = traceId();
+  const box = { id: boxId, name: 'Kitchen multi-gang box', roomId: rooms.Kitchen.id, location: 'Kitchen',
+    members: [counterLeft.id, switchDevice.id], gangCount: 2, nativeId: traceNewNativeId('box', boxId) };
+  P.trace.boxes[boxId] = box;
+  counterLeft.boxId = boxId;
+  switchDevice.boxId = boxId;
+
+  const photoAsset = 'trace-photo-demo-outlet';
+  const image = '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="240" viewBox="0 0 360 240"><rect width="360" height="240" fill="#ddd7cb"/><rect x="30" y="20" width="300" height="200" rx="8" fill="#eee9df"/><rect x="127" y="54" width="106" height="132" rx="12" fill="#fff" stroke="#777" stroke-width="4"/><circle cx="158" cy="104" r="8" fill="#555"/><circle cx="202" cy="104" r="8" fill="#555"/><path d="M180 126v22m-10 0h20" stroke="#555" stroke-width="7" stroke-linecap="round"/><text x="180" y="211" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#444">FICTIONAL DEMO REFERENCE</text></svg>';
+  P.assets[photoAsset] = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(image)}`;
+  gfci.photos = [{ id: traceId(), asset: photoAsset, name: 'Sample device reference image', size: 0 }];
+
+  traceEnsureNativeStubs(p);
+  for (const circuit of [branch, lighting]) {
+    const ordered = traceDeviceOrder(circuit.id);
+    traceGenerateItems(circuit.id, ordered, { devices: {}, pageIds: [], objectIds: [], wireIds: [], snapshots: { devices: {} } }, false, true);
+  }
 }
 
 // IEC symbols beyond the pump circuit, a single-line page, and two pneumatic pages with tubes

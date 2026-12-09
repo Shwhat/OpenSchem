@@ -63,7 +63,12 @@ $('f').onsubmit = async e => {
   $('go').disabled = true; $('msg').textContent = '';
   try {
     const r = await fetch(mode === 'up' ? '/api/signup' : '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-OpenSchem': '1' }, body: JSON.stringify({ name, password }) });
-    if (r.ok) { location.href = '/'; return; }
+    if (r.ok) {
+      let destination = '/';
+      const returnTo = new URLSearchParams(location.search).get('return') || '';
+      if (returnTo.startsWith('/') && !returnTo.startsWith('//') && !returnTo.includes('\\') && !returnTo.startsWith('/login')) destination = returnTo;
+      location.href = destination; return;
+    }
     const j = await r.json().catch(() => ({}));
     $('msg').textContent = j.error || 'Something went wrong.';
   } catch (err) { $('msg').textContent = 'The server could not be reached.'; }

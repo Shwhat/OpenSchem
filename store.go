@@ -380,6 +380,10 @@ func (s *Store) CreateProject(uid, name string, content []byte) (ProjectInfo, er
 	if err := writeAtomic(s.projectPath(p.ID), content); err != nil {
 		return ProjectInfo{}, err
 	}
+	if err := writeJSON(s.tracePath(p.ID), traceStateFromProject(content)); err != nil {
+		_ = os.Remove(s.projectPath(p.ID))
+		return ProjectInfo{}, err
+	}
 	s.projects[p.ID] = p
 	if err := s.saveProjects(); err != nil {
 		return ProjectInfo{}, err
@@ -395,6 +399,14 @@ func (s *Store) GetProject(uid, id string) (ProjectInfo, []byte, error) {
 		return ProjectInfo{}, nil, errNotFound
 	}
 	b, err := os.ReadFile(s.projectPath(id))
+	if err != nil {
+		return ProjectInfo{}, nil, err
+	}
+	state, err := s.traceStateLocked(id)
+	if err != nil {
+		return ProjectInfo{}, nil, err
+	}
+	b, err = traceWithCanonicalState(b, state)
 	if err != nil {
 		return ProjectInfo{}, nil, err
 	}
@@ -418,6 +430,14 @@ func (s *Store) SaveProject(uid, id, name string, rev int, force bool, content [
 	if !force && rev != p.Rev {
 		return s.info(p, uid), errConflict
 	}
+	traceState, err := s.traceStateLocked(id)
+	if err != nil {
+		return ProjectInfo{}, err
+	}
+	content, err = traceWithCanonicalState(content, traceState)
+	if err != nil {
+		return ProjectInfo{}, err
+	}
 	if err := writeAtomic(s.projectPath(id), content); err != nil {
 		return ProjectInfo{}, err
 	}
@@ -439,8 +459,16 @@ func (s *Store) DeleteProject(uid, id string) error {
 	if p.Owner != uid {
 		return errForbidden
 	}
+	if err := os.Remove(s.projectPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Remove(s.tracePath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(traceAssetDir(s.dir, id)); err != nil {
+		return err
+	}
 	delete(s.projects, id)
-	os.Remove(s.projectPath(id))
 	return s.saveProjects()
 }
 
