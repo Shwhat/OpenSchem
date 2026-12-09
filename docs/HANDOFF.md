@@ -89,21 +89,16 @@ Retired. Do not build or maintain it. The last Windows code is at commit 1f0de32
 - `ui/about/NN-slug.md`: the About OpenSchem guide (overview, capabilities, a page per area, technical, release notes last). `python3 tools/about.py` bundles them into `ui/js/about-pages.js` (`ABOUT_PAGES`); `00-static.mjs` fails when the bundle is out of date, a `/about/slug` link points nowhere, a page has an em dash, or the newest release note is not `APP_VERSION`.
 - `ui/js/about.js`: `aboutDlg(slug)` (page list, drop-down under 900 px, Previous and Next, version from `APP_VERSION`) and a small Markdown renderer (`mdRender`). Opened from Help > About OpenSchem, the account menu, and the address `#about` or `#about/slug`. Test: `54-about.mjs`.
 
-## Rules for working with me
+## Project-specific engineering constraints
 
-- Do not build the program or make program changes until I say "build it". Until then, ask clarifying questions and settle the spec with me.
-- Do not commit or push to git until I ask. Do not remind me about uncommitted work or about stop-hook messages asking to commit; just leave the work local.
 - Never mention the commercial ECAD tool OpenSchem is modeled on by name in the program, its source or its documentation (this handoff included). The banned name is listed in `tests/suites/00-static.mjs`, which enforces it.
-- This handoff lives in two places: the project doc `claude/OpenSchem handoff.md` and `docs/HANDOFF.md` in the repository. Keep them identical and commit the repository copy whenever it changes.
 - Never use em dashes in any output.
-- Answer questions simply, without extra unrequested actions.
 - The demo projects (Help > Open IEC demo project and Open NFPA demo project, built by `buildDemo(std)` in `ui/js/demo.js` from `demo-industrial.js` and `demo-home.js`; the NFPA demo is the IEC demo converted) must show every project feature. When a feature is added, add it to the demo and to the coverage test in `tests/suites/05-demo.mjs`, which checks both demos. Server features (accounts, sharing) are covered by `91-server.mjs` instead.
 - Every change to what the app does, or the rules it follows, also updates the About guide (`ui/about/`): the affected pages and a new entry at the top of the release notes, then `python3 tools/about.py`. It also raises the version (patch for fixes, minor for features). The version is shown in the guide.
 - Use a task list, update the README feature list, and keep the keyboard shortcut list (`shortcuts()` in `ui/js/dialogs.js`) current.
-- Check every item on the bug list below on the next build.
 - We are in full development and there are no old projects or saved settings to protect. Do not write upgrade conversions (migrations) for old project files or old settings. Change the saved data layout freely. Note: in 1.13.0 a step 3 -> 4 was added to `ui/js/migrate.js` (FORMAT_VERSION 4) against this rule; it can stay or be removed, but add no new steps.
 
-## Bug list (inspect and fix on the next build)
+## Bug list
 
 None open.
 
