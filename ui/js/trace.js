@@ -752,9 +752,9 @@ function traceGenerationStateRestored(before, after) {
 
 async function traceSync(force = false) {
   if (!host.has || !host.srv || !host.srv.id || traceSyncBusy) return;
-  if (!navigator.onLine) { traceSyncState = 'offline'; traceRender(); return; }
+  if (!navigator.onLine) { traceSyncState = 'offline'; traceRender(true); return; }
   if (!traceOps.length && traceSyncState === 'saved' && !force) return;
-  traceSyncBusy = true; traceSyncState = 'syncing'; traceSyncMessage = ''; traceRender();
+  traceSyncBusy = true; traceSyncState = 'syncing'; traceSyncMessage = ''; traceRender(true);
   try {
     const before = P.trace.revision || 0;
     const remote = await api('GET', `/api/projects/${encodeURIComponent(host.srv.id)}/trace`);
@@ -790,7 +790,7 @@ async function traceSync(force = false) {
     traceSyncMessage = e.message || 'Trace synchronization failed. Your local changes are still queued.';
   } finally {
     traceSyncBusy = false;
-    traceRender();
+    traceRender(true);
     if (typeof render === 'function') render();
   }
 }
@@ -1730,9 +1730,35 @@ function traceConductorRow(i, c, fromPorts, toPorts) {
   </div>`;
 }
 
-function traceRender() {
+const traceFormDefaults = new WeakMap();
+function traceFormValues(form) {
+  return JSON.stringify([...form.querySelectorAll('input, select, textarea')].map(el =>
+    [el.name, el.type, el.value, el.checked]));
+}
+function traceViewKey(el) {
+  const circuit = el.closest('[data-circuit]'), device = el.closest('[data-device]');
+  const form = el.closest('form[data-trace-form]');
+  return JSON.stringify([el.tagName, el.className, el.dataset.traceForm, el.dataset.id,
+    circuit && circuit.dataset.circuit, device && device.dataset.device,
+    form && form.dataset.traceForm, form && form.dataset.id,
+    el.hasAttribute('data-control-connections')]);
+}
+function traceRender(preserveDrafts = false) {
   const root = document.getElementById('trace-app');
   if (!root || !traceVisible) return;
+  const focused = preserveDrafts && root.contains(document.activeElement) ? document.activeElement : null;
+  const selection = focused && typeof focused.selectionStart === 'number'
+    ? [focused.selectionStart, focused.selectionEnd, focused.selectionDirection] : null;
+  const drafts = new Map(), expanded = new Map();
+  const scroll = [root.scrollLeft, root.scrollTop];
+  if (preserveDrafts) {
+    for (const form of root.querySelectorAll('form[data-trace-form]')) {
+      if (form.contains(focused) || traceFormDefaults.has(form) && traceFormDefaults.get(form) !== traceFormValues(form)) {
+        drafts.set(traceViewKey(form), form);
+      }
+    }
+    for (const el of root.querySelectorAll('details')) expanded.set(traceViewKey(el), el.open);
+  }
   const canEdit = traceCanEdit();
   const rooms = traceActive(P.trace.rooms).slice().sort((a, b) => natCmp(a.area, b.area) || natCmp(a.name, b.name));
   const circuits = traceActive(P.trace.circuits).slice().sort((a, b) => natCmp(a.fn, b.fn));
@@ -1791,6 +1817,22 @@ function traceRender() {
   </div>`;
   root.classList.add('trace-open');
   root.setAttribute('aria-label', 'Residential circuit tracing');
+  for (const form of root.querySelectorAll('form[data-trace-form]')) {
+    const draft = drafts.get(traceViewKey(form));
+    if (draft) form.replaceWith(draft);
+    else traceFormDefaults.set(form, traceFormValues(form));
+  }
+  if (preserveDrafts) {
+    for (const el of root.querySelectorAll('details')) {
+      const key = traceViewKey(el);
+      if (expanded.has(key)) el.open = expanded.get(key);
+    }
+    if (focused && root.contains(focused)) {
+      focused.focus({ preventScroll: true });
+      if (selection) focused.setSelectionRange(...selection);
+    }
+    root.scrollLeft = scroll[0]; root.scrollTop = scroll[1];
+  }
   traceUpdateFieldVisibility(root);
 }
 function traceUpdateFieldVisibility(root) {
@@ -2112,8 +2154,8 @@ window.addEventListener('hashchange', () => {
   if (location.hash === '#trace' && !traceVisible) traceOpen(false);
   else if (location.hash !== '#trace' && traceVisible) traceClose(false);
 });
-window.addEventListener('online', () => { if (traceOps.length) traceSync(); else { traceSyncState = 'saved'; traceRender(); } });
-window.addEventListener('offline', () => { traceSyncState = 'offline'; traceRender(); });
+window.addEventListener('online', () => { if (traceOps.length) traceSync(); else { traceSyncState = 'saved'; traceRender(true); } });
+window.addEventListener('offline', () => { traceSyncState = 'offline'; traceRender(true); });
 window.addEventListener('beforeunload', e => {
   if (traceOps.length) { e.preventDefault(); e.returnValue = ''; }
 });

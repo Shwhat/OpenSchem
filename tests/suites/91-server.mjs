@@ -229,6 +229,102 @@ export const tests = {
     t.ok(r.ok(), 'the new password works');
   },
 
+  'trace polling preserves unfinished room and circuit forms on desktop and phone': async t => {
+    const p = t.page; await signup(p, 'draft'); await openApp(p); await saveAs(p, 'Trace drafts');
+    await p.reload();
+    await p.waitForFunction(() => host.srv && traceProjectPoll);
+    await p.evaluate(() => traceOpen());
+    await p.waitForFunction(() => traceVisible && traceSyncState === 'saved' && !traceSyncBusy);
+    for (const width of [1500, 390]) {
+      await p.setViewportSize({ width, height: 900 });
+      await p.click('#trace-app .trace-room-add summary');
+      const name = '#trace-app form[data-trace-form="room"] input[name="name"]';
+      await p.fill(name, 'Unfinished kitchen');
+      await p.click('#trace-app .trace-sidebar > .trace-add summary');
+      await p.fill('#trace-app form[data-trace-form="circuit"] input[name="fn"]', 'DRAFT1');
+      await p.focus(name);
+      await p.evaluate(() => {
+        const input = document.activeElement;
+        input.setSelectionRange(3, 8, 'backward');
+        window.traceDraftInput = input;
+        document.querySelector('#trace-app').scrollTop = 120;
+        window.traceDraftScroll = document.querySelector('#trace-app').scrollTop;
+      });
+      // Exercise the actual 15-second timer, not just a manual redraw.
+      const poll = p.waitForResponse(r => r.url().endsWith('/trace') && r.request().method() === 'GET');
+      await poll;
+      await p.waitForFunction(() => !traceSyncBusy && traceSyncState === 'saved');
+      t.eq(await p.inputValue(name), 'Unfinished kitchen');
+      t.eq(await p.inputValue('#trace-app form[data-trace-form="circuit"] input[name="fn"]'), 'DRAFT1');
+      t.ok(await p.evaluate(() => document.activeElement === window.traceDraftInput), 'focus stays on the same input');
+      t.eq(await p.evaluate(() => [document.activeElement.selectionStart, document.activeElement.selectionEnd,
+        document.activeElement.selectionDirection]), [3, 8, 'backward']);
+      t.ok(await p.$eval('#trace-app .trace-room-add', el => el.open), 'room form stays expanded');
+      t.ok(await p.$eval('#trace-app .trace-sidebar > .trace-add', el => el.open), 'circuit form stays expanded');
+      t.eq(await p.$eval('#trace-app', el => el.scrollTop), await p.evaluate(() => window.traceDraftScroll));
+      await p.click('#trace-app form[data-trace-form="room"] button.primary');
+      await p.waitForFunction(() => !traceSyncBusy && traceOps.length === 0);
+      t.eq(await p.inputValue(name), '', 'a submitted form resets normally');
+      await p.evaluate(() => traceRender());
+      // Use a different area so the next viewport submits a distinct room.
+      if (width === 1500) await p.evaluate(() => traceEdit('room', Object.keys(P.trace.rooms)[0], { area: 'Desktop' }));
+      await p.waitForFunction(() => !traceSyncBusy && traceOps.length === 0);
+    }
+    t.eq(Object.keys((await api(p, 'GET', `/api/projects/${await p.evaluate(() => host.srv.id)}/trace`)).trace.rooms).length, 2);
+    await p.evaluate(() => traceClose());
+  },
+
+  'trace sync keeps device drafts and conductor rows through remote changes and errors': async t => {
+    const p = t.page, account = await signup(p, 'deviceDraft'); await openApp(p); await saveAs(p, 'Device drafts');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForFunction(() => !traceSyncBusy && traceSyncState === 'saved');
+    const circuitId = await p.evaluate(() => {
+      const panelId = traceCreatePanel('PNL1'), id = traceId();
+      traceCreate('circuit', { id, fn: 'CKT1', panelId, slot: '1', amps: '15', poles: 1 });
+      return id;
+    });
+    await p.waitForFunction(() => !traceSyncBusy && traceOps.length === 0);
+    const form = `#trace-app [data-circuit="${circuitId}"] form[data-trace-form="device"][data-id=""]`;
+    await p.click(`#trace-app [data-circuit="${circuitId}"] > .trace-add summary`);
+    await p.fill(form + ' textarea[name="notes"]', 'Unfinished device notes');
+    await p.selectOption(form + ' select[name="type"]', 'switch');
+    await p.check(form + ' input[name="verified"]');
+    await p.click(form + ' .trace-conductors:not([data-control-connections]) summary');
+    await p.click(form + ' [data-trace="add-conductor"]');
+    await p.selectOption(form + ' .trace-conductor:last-child [data-role]', 'ground');
+    await p.focus(form + ' textarea[name="notes"]');
+    const phone = await p.context().newPage();
+    try {
+      await openApp(phone, `?p=${projectId}&u=${account.id}#trace`);
+      await phone.waitForFunction(() => host.srv && !traceSyncBusy && traceSyncState === 'saved');
+      const roomId = await phone.evaluate(() => traceCreate('room', { name: 'Phone room', area: 'Main' }));
+      await phone.waitForFunction(() => traceOps.length === 0 && !traceSyncBusy);
+      await p.evaluate(() => traceSync(true));
+      t.ok(await p.evaluate(id => !!P.trace.rooms[id], roomId), 'remote updates still synchronize');
+      t.ok((await p.textContent('#trace-app .trace-room-group')).includes('Phone room'), 'remote records appear in the UI');
+      await p.route('**/trace', route => route.fulfill({ status: 503, contentType: 'application/json',
+        body: JSON.stringify({ error: 'Temporary draft sync failure.' }) }));
+      await p.evaluate(() => traceSync(true));
+      t.ok((await p.textContent('#trace-app')).includes('Temporary draft sync failure.'), 'sync errors remain visible');
+      t.eq(await p.inputValue(form + ' textarea[name="notes"]'), 'Unfinished device notes');
+      t.eq(await p.inputValue(form + ' select[name="type"]'), 'switch');
+      t.ok(await p.isChecked(form + ' input[name="verified"]'));
+      t.eq(await p.locator(form + ' .trace-conductor:not(.trace-control-conductor)').count(), 2);
+      t.eq(await p.inputValue(form + ' .trace-conductor:last-child [data-role]'), 'ground');
+      t.ok(await p.$eval(form + ' textarea[name="notes"]', el => el === document.activeElement));
+      t.ok(await p.$eval(form + ' .trace-conductors:not([data-control-connections])', el => el.open));
+      await p.unroute('**/trace');
+      await p.click(form + ' .trace-form-actions button.primary');
+      await p.waitForFunction(() => !traceSyncBusy && traceOps.length === 0 && Object.keys(P.trace.devices).length === 1);
+      const device = Object.values((await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace.devices)[0];
+      t.eq(device.details.notes, 'Unfinished device notes');
+      t.eq(device.feed.conductors.length, 1, 'only the recorded conductor is submitted');
+      t.eq(await p.inputValue(form + ' textarea[name="notes"]'), '', 'saved device draft is cleared');
+    } finally { await phone.close(); }
+    await p.evaluate(() => traceClose());
+  },
+
   'trace capture syncs while the schematic lock is held and survives a stale project save': async t => {
     const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace sync');
     const id = await p.evaluate(() => host.srv.id);
