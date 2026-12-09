@@ -3,10 +3,14 @@ function confirmDiscard() { return !dirty || confirm('Discard unsaved changes?')
 function loadProject(p, path) {
   p = migrateProject(p); if (!p) return;
   const up = p._upgradedFrom;
-  P = ensureProject(p); registerProjectSyms(P); filePath = path || ''; dirty = false; undoStack = []; redoStack = []; sel.clear(); curId = P.pages[0].id;
+  traceImportChanged = false;
+  P = ensureProject(p); const importedTrace = traceImportChanged; traceImportChanged = false;
+  registerProjectSyms(P); filePath = path || ''; dirty = !host.has && importedTrace; undoStack = []; redoStack = []; sel.clear(); curId = P.pages[0].id;
   sortPages(); curId = P.pages[0].id; symKey = ''; setMode('select'); render(); zoomFit();
   if (up && path) flash('Upgraded from an older OpenSchem file. Saving writes the new format.');
-  host.attach(filePath);
+  traceProjectReady = Promise.resolve(host.attach(filePath)).then(() => traceProjectAttached()).catch(e => {
+    traceSyncState = 'error'; traceSyncMessage = e.message; traceRender();
+  });
 }
 // a new project: name and standard (IEC or NFPA). The standard is fixed after this.
 function fileNew() {
@@ -82,5 +86,6 @@ async function start() {
   if (location.hash === '#demo-nfpa') loadProject(buildDemo('NFPA'), '');
   if (location.hash === '#ind') loadProject(demoIndustrial(), '');
   if (location.hash === '#home') loadProject(demoHome(), '');
+  if (location.hash === '#trace') setTimeout(() => traceOpen(false), 0);
 }
 start();

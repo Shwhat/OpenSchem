@@ -11,7 +11,8 @@ export const tests = {
     fs.writeFileSync(f, Buffer.from(b64, 'base64'));
     // check with an independent reader (openpyxl), and let it write a deflate-compressed copy with edits
     let py;
-    try { py = execFileSync('python3', ['-c', `
+    const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    try { py = execFileSync(python, ['-c', `
 import openpyxl, sys
 wb = openpyxl.load_workbook(sys.argv[1]); ws = wb['Devices']
 head = [c.value for c in ws[1]]

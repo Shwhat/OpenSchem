@@ -6,6 +6,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 |---|---|
 | **Schematics** | Schematic, single-line and pneumatic pages with devices tagged =Function +Location -Device, wires, cables, terminals and PLC cards |
 | **Home wiring** | Circuits, breakers, panel schedules, loads, voltage drop and breaker labels |
+| **Circuit tracing** | Residential rooms, feeds, verification, shared boxes, photos and generated schematic pages |
 | **Floor plans** | Levels with walls, doors, windows, rooms, devices, dimensions, blocks and view sheets |
 | **Panel layouts** | Enclosures drawn to scale with DIN rails, wire ducts and device footprints |
 | **Framing and decks** | Small buildings, framed walls and decks with their framing drawings, lumber lists and 3D views |
@@ -28,6 +29,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 | [Capabilities](/about/capabilities) | What OpenSchem can do today, and what is planned |
 | [Schematics](/about/schematics) | Pages, devices, tags, wires, cables, standards and pneumatics |
 | [Home wiring](/about/home-wiring) | Circuits, breakers, loads, voltage drop and labels |
+| [Circuit tracing](/about/circuit-tracing) | Capture residential wiring, generate native pages, work offline and review conflicts |
 | [Floor plans](/about/floor-plans) | Levels, drafting tools, walls, rooms, dimensions and blocks |
 | [Framing](/about/framing) | Buildings and framed walls, splicing, lumber and building views |
 | [Decks](/about/decks) | Deck kinds, span tables, decking, stairs, guards and hardware |

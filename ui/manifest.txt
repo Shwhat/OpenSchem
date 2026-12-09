@@ -6,6 +6,7 @@ js/core.js
 js/about-pages.js
 js/about.js
 js/residential.js
+js/trace.js
 js/layers.js
 js/boxes.js
 js/standards.js

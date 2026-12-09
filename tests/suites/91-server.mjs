@@ -6,6 +6,7 @@ import os from 'os';
 import path from 'path';
 import net from 'net';
 import { fileURLToPath } from 'url';
+import { chromium } from 'playwright';
 
 const ROOT = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 const bin = path.join(ROOT, 'build', process.platform === 'win32' ? 'openschem-test.exe' : 'openschem-test');
@@ -13,6 +14,7 @@ execFileSync('go', ['build', '-o', bin, '.'], { cwd: ROOT, env: { ...process.env
 const port = await new Promise(res => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'openschem-test-'));
 const proc = spawn(bin, [], { env: { ...process.env, OPENSCHEM_ADDR: '127.0.0.1:' + port, OPENSCHEM_DATA: data }, stdio: 'ignore' });
+proc.unref();
 process.on('exit', () => { proc.kill(); fs.rmSync(data, { recursive: true, force: true }); });
 const URL = 'http://127.0.0.1:' + port;
 for (let i = 0; i < 100; i++) { try { if ((await fetch(URL + '/healthz')).ok) break; } catch (e) {} await new Promise(r => setTimeout(r, 50)); }
@@ -225,5 +227,855 @@ export const tests = {
     await p.waitForFunction(() => /Password changed/.test($('#st-msg').textContent));
     const r = await p.request.post(URL + '/api/login', { headers: H, data: { name: u.name, password: 'newpassword1' } });
     t.ok(r.ok(), 'the new password works');
+  },
+
+  'trace capture syncs while the schematic lock is held and survives a stale project save': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace sync');
+    const id = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    const roomId = await p.evaluate(() => traceCreate('room', { name: 'Kitchen', area: 'Main', order: 0 }));
+    await p.waitForFunction(roomId => traceOps.length === 0 && P.trace.rooms[roomId] && traceSyncState === 'saved', roomId);
+    t.eq((await api(p, 'GET', `/api/projects/${id}/trace`)).trace.rooms[roomId].name, 'Kitchen',
+      'trace operations persist independently while the page holds the normal project lock');
+
+    const stale = await p.evaluate(() => {
+      const project = JSON.parse(projectJSON());
+      project.trace.rooms = {};
+      return { rev: host.srv.rev, content: JSON.stringify(project) };
+    });
+    t.eq((await api(p, 'PUT', `/api/projects/${id}`, stale)).rev, stale.rev + 1);
+    const reopened = JSON.parse((await api(p, 'GET', `/api/projects/${id}`)).content);
+    t.eq(reopened.trace.rooms[roomId].name, 'Kitchen', 'stale whole-project saves preserve canonical server trace data');
+    await p.evaluate(() => traceClose());
+  },
+
+  'laptop trace notice preserves unsaved schematic edits and reloads the updated trace': async t => {
+    const p = t.page, owner = await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace laptop notice');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    const generated = await p.evaluate(() => {
+      ensureTraceProject(P);
+      const panelId = traceCreatePanel('PNL1');
+      const circuitId = traceId(), deviceId = traceId();
+      traceCreate('circuit', {
+        id: circuitId, breakerId: traceNewNativeId('breaker', circuitId), fn: 'CKT1',
+        panelId, slot: '1', amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+      });
+      traceCreate('device', {
+        id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId,
+        type: 'receptacle', tag: 'OUT1', order: 0,
+        feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+        verified: false, details: {}, control: {}, photos: [],
+      });
+      traceGenerate(circuitId, 'initial');
+      return { circuitId, deviceId, itemId: P.trace.generation[circuitId].devices[deviceId] };
+    });
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0 && !traceSyncBusy);
+    await p.evaluate(itemId => commit(() => { findItem(itemId).it.x += 8; }), generated.itemId);
+    await p.evaluate(() => save());
+    await p.waitForFunction(() => !dirty, undefined, { timeout: 20000 });
+    const generatedX = await p.evaluate(itemId => findItem(itemId).it.x, generated.itemId);
+    const conflictRoomId = await p.evaluate(() =>
+      traceCreate('room', { name: 'Shared room', area: 'Main', order: 0 }));
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0 && !traceSyncBusy);
+    await p.evaluate(() => traceClose());
+    await p.evaluate(() => { commit(() => { P.desc = 'Unsaved laptop schematic edit'; }); });
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    await p.evaluate(id => traceEdit('room', id, { name: 'Laptop room edit' }), conflictRoomId);
+    await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 1);
+
+    const ctx = await p.context().browser().newContext();
+    const phone = await ctx.newPage();
+    const login = await phone.request.post(URL + '/api/login', { headers: H, data: { name: owner.name, password: 'password123' } });
+    if (!login.ok()) throw new Error('second session login failed: ' + await login.text());
+    await phone.goto(URL + `/?p=${projectId}&u=${owner.id}`);
+    await phone.waitForFunction(id => host.srv && host.srv.id === id, projectId);
+    await phone.evaluate(() => traceOpen());
+    await phone.waitForSelector('#trace-app.trace-open');
+    const roomId = await phone.evaluate(({ deviceId, conflictRoomId }) => {
+      traceEdit('room', conflictRoomId, { name: 'Phone room edit' });
+      const roomId = traceCreate('room', { name: 'Phone room', area: 'Main', order: 1 });
+      traceEdit('device', deviceId, { location: 'Kitchen counter' });
+      return roomId;
+    }, { ...generated, conflictRoomId });
+    await phone.waitForFunction(id => traceSyncState === 'saved' && traceOps.length === 0 && P.trace.rooms[id], roomId, { timeout: 20000 });
+
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => navigator.onLine);
+    await p.evaluate(() => {
+      clearInterval(traceProjectPoll);
+      traceProjectPoll = setInterval(() => { if (host.srv) traceSync(true); }, 100);
+    });
+    await p.waitForFunction(() => traceSyncState === 'conflict' && traceConflicts.length === 1,
+      undefined, { timeout: 10000 }).catch(async error => {
+        const state = await p.evaluate(() => ({
+          sync: traceSyncState, busy: traceSyncBusy, ops: traceOps.length, conflicts: traceConflicts,
+          revision: P.trace.revision, remoteRevision: traceRemoteState && traceRemoteState.revision,
+          message: traceSyncMessage, notice: !!document.querySelector('#trace-update-notice'),
+          room: Object.values(P.trace.rooms).map(room => [room.name, room.area]),
+        }));
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}`);
+      });
+    await p.waitForSelector('#trace-update-notice', { timeout: 10000 });
+    t.ok((await p.textContent('#trace-update-notice')).includes('Your schematic edits have not been reloaded'));
+    t.eq(await p.evaluate(() => [P.desc, dirty]), ['Unsaved laptop schematic edit', true],
+      'remote trace notification must not replace unsaved schematic work');
+    await p.click('#trace-update-notice [data-trace-notice="review"]');
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(id => P.trace.rooms[id] && traceSyncState === 'conflict', conflictRoomId);
+    const conflictText = await p.textContent('#trace-app .trace-conflicts');
+    t.ok(conflictText.includes('Laptop room edit') && conflictText.includes('Phone room edit'),
+      'the reconnecting laptop sees both same-field values while keeping its schematic edits');
+    await p.click('#trace-app .trace-conflicts [data-trace="resolve-local"]');
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0 && traceConflicts.length === 0,
+      undefined, { timeout: 20000 });
+    t.eq(await p.evaluate(() => P.desc), 'Unsaved laptop schematic edit');
+    t.eq(await p.evaluate(itemId => findItem(itemId).it.x, generated.itemId), generatedX,
+      'remote trace synchronization must not overwrite manually edited generated geometry');
+    t.ok(await p.evaluate(id => traceGenerationIsStale(id), generated.circuitId),
+      'manual geometry and changed observations remain visibly divergent after sync');
+    await p.evaluate(() => save());
+    await p.waitForFunction(() => !dirty, undefined, { timeout: 20000 });
+    const saved = JSON.parse((await api(p, 'GET', `/api/projects/${projectId}`)).content);
+    t.eq(saved.desc, 'Unsaved laptop schematic edit');
+    t.eq(saved.trace.rooms[roomId].name, 'Phone room',
+      'saving the older schematic snapshot must retain the canonical phone trace update');
+    t.eq(saved.trace.rooms[conflictRoomId].name, 'Laptop room edit',
+      'the local same-field value is only applied after the explicit conflict choice');
+    await phone.evaluate(() => traceClose());
+    await ctx.close();
+    await p.evaluate(() => traceClose());
+  },
+
+  'offline trace operations persist locally and sync once after reconnection': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Offline trace');
+    const id = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    await p.reload();
+    await p.waitForFunction(id => host.srv && host.srv.id === id, id);
+    await p.waitForFunction(() => location.hash === '#trace' && traceVisible);
+    await p.evaluate(() => traceProjectReady);
+    await p.waitForFunction(() => host.srv && host.srv.access === 'owner' && !host.srv.readOnly &&
+      traceSyncState === 'saved' && !traceSyncBusy);
+    const sw = await p.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      return { controlled: !!navigator.serviceWorker.controller, state: registration && registration.active && registration.active.state };
+    });
+    t.ok(sw.controlled, `service worker should control the refreshed app: ${JSON.stringify(sw)}`);
+    const deviceId = await p.evaluate(() => {
+      ensureTraceProject(P);
+      const panelId = traceCreatePanel('PNL1');
+      const circuitId = traceId(), deviceId = traceId();
+      traceCreate('circuit', {
+        id: circuitId, breakerId: traceNewNativeId('breaker', circuitId), fn: 'CKT1',
+        panelId, slot: '1', amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+      });
+      traceCreate('device', {
+        id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId,
+        type: 'receptacle', tag: 'OUT1', order: 0,
+        feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+        verified: false, details: {}, control: {}, photos: [],
+      });
+      return deviceId;
+    });
+    await p.waitForFunction(deviceId => traceOps.length === 0 && P.trace.devices[deviceId] &&
+      traceSyncState === 'saved' && !traceSyncBusy, deviceId, { timeout: 8000 })
+      .catch(async error => {
+        const state = await p.evaluate(id => ({ sync: traceSyncState, ops: traceOps.length, message: traceSyncMessage,
+          pending: traceOps.map(op => [op.kind, op.recordType, op.recordId]),
+          device: P.trace.devices[id], panelCount: Object.keys(P.trace.panels).length,
+          circuitCount: Object.keys(P.trace.circuits).length, deviceIds: Object.keys(P.trace.devices) }), deviceId);
+        state.server = (await api(p, 'GET', `/api/projects/${id}/trace`)).trace;
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}`);
+      });
+    const revision = (await api(p, 'GET', `/api/projects/${id}/trace`)).trace.revision;
+
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    const roomId = await p.evaluate(() => traceCreate('room', { name: 'Offline room', area: 'Main', order: 0 }));
+    const photoAssetId = await p.evaluate(deviceId => {
+      const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
+      const context = canvas.getContext('2d'); context.fillStyle = '#222'; context.fillRect(0, 0, 2, 2);
+      const asset = 'trace-photo-offlinequeue12345678';
+      const image = canvas.toDataURL('image/jpeg', 0.9);
+      const photo = { id: traceId(), asset, name: 'offline.jpg', size: Math.floor((image.length - image.indexOf(',') - 1) * 0.75) };
+      traceEdit('device', deviceId, { photos: [photo] }, { [asset]: image });
+      return asset;
+    }, deviceId);
+    await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 2, undefined, { timeout: 20000 })
+      .catch(async error => {
+        const state = await p.evaluate(() => ({ sync: traceSyncState, ops: traceOps.length, message: traceSyncMessage }));
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}`);
+      });
+    t.eq(await p.evaluate(async () => (await traceDbGet('queues', traceScopeKey())).ops.length), 2,
+      'offline edits and photo attachment are durably queued before retry');
+
+    await p.reload();
+    await p.waitForFunction(({ roomId, deviceId }) => typeof P !== 'undefined' && P && P.trace &&
+      P.trace.rooms[roomId] && P.trace.devices[deviceId] && traceOps.length === 2, { roomId, deviceId }, { timeout: 20000 })
+      .catch(async error => {
+        const state = await p.evaluate(({ roomId, deviceId }) => ({ sync: traceSyncState, ops: traceOps.length,
+          room: P.trace.rooms[roomId], device: P.trace.devices[deviceId], message: traceSyncMessage }), { roomId, deviceId });
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}`);
+      });
+    t.eq(await p.evaluate(() => host.srv.id), id, 'offline refresh reopens the cached project');
+    const offlinePhoto = await p.evaluate(({ deviceId, photoAssetId }) => ({
+      photo: P.trace.devices[deviceId].photos[0].asset,
+      asset: P.assets[photoAssetId],
+      status: tracePhotoStatus(P.trace.devices[deviceId].photos[0]),
+    }), { deviceId, photoAssetId });
+    t.eq(offlinePhoto.photo, photoAssetId);
+    t.ok(offlinePhoto.asset.startsWith('data:image/jpeg;base64,'), 'photo data survives offline refresh');
+    t.eq(offlinePhoto.status, 'pending', 'photo remains pending until server confirmation');
+
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 })
+      .catch(async error => {
+        const state = await p.evaluate(() => ({ sync: traceSyncState, ops: traceOps.map(op => ({
+          id: op.id, kind: op.kind, type: op.recordType, recordId: op.recordId,
+          fields: op.fields, attachments: Object.keys(op.attachments || {}),
+        })), conflicts: traceConflicts, message: traceSyncMessage }));
+        const server = await api(p, 'GET', `/api/projects/${id}/trace`);
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}; server=${JSON.stringify(server)}`);
+      });
+    const response = await api(p, 'GET', `/api/projects/${id}/trace`), synced = response.trace;
+    t.eq(synced.rooms[roomId].name, 'Offline room');
+    t.eq(synced.devices[deviceId].photos[0].asset, photoAssetId);
+    t.ok(response.assets[photoAssetId], 'server acknowledges the uploaded photo');
+    t.eq(synced.revision, revision + 2, 'reconnection applies both queued operations exactly once');
+    await p.evaluate(() => traceClose());
+  },
+
+  'offline trace queues stay isolated by project when switching between cached projects': async t => {
+    const p = t.page, account = await signup(p, 'scope'); await openApp(p);
+    await saveAs(p, 'Trace project A');
+    const projectA = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    await p.evaluate(() => traceClose());
+
+    await p.evaluate(() => fileNew());
+    await p.waitForSelector('#dlg[open] input[name="name"]');
+    await p.fill('#dlg input[name="name"]', 'Trace project B');
+    await p.click('#dlgbtns .primary');
+    await p.waitForFunction(() => P.name === 'Trace project B' && !host.srv);
+    await saveAs(p, 'Trace project B');
+    const projectB = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    await p.evaluate(() => traceClose());
+
+    await p.goto(URL + `/?p=${projectA}&u=${account.id}#trace`);
+    await p.waitForFunction(id => host.srv && host.srv.id === id, projectA);
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    const pendingRoom = await p.evaluate(() =>
+      traceCreate('room', { name: 'Project A pending room', area: 'Offline', order: 0 }));
+    await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 1, undefined, { timeout: 10000 });
+
+    await p.goto(URL + `/?p=${projectB}&u=${account.id}#trace`);
+    await p.waitForFunction(id => host.srv && host.srv.id === id && traceOps.length === 0, projectB, { timeout: 15000 });
+    await p.waitForSelector('#trace-app.trace-open');
+    const isolated = await p.evaluate(id => ({
+      roomVisible: !!P.trace.rooms[id],
+      queueKey: traceScopeKey(),
+      queue: traceOps.length,
+      offline: !navigator.onLine,
+    }), pendingRoom);
+    t.eq(isolated, { roomVisible: false, queueKey: `${account.id}:${projectB}`, queue: 0, offline: true },
+      'another cached project does not load or display the pending trace operation');
+
+    await p.goto(URL + `/?p=${projectA}&u=${account.id}#trace`);
+    await p.waitForFunction(({ projectA, pendingRoom }) => host.srv && host.srv.id === projectA &&
+      P.trace.rooms[pendingRoom] && traceOps.length === 1, { projectA, pendingRoom }, { timeout: 15000 });
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+    const savedA = (await api(p, 'GET', `/api/projects/${projectA}/trace`)).trace;
+    const savedB = (await api(p, 'GET', `/api/projects/${projectB}/trace`)).trace;
+    t.eq(savedA.rooms[pendingRoom].name, 'Project A pending room');
+    t.eq(Object.values(savedB.rooms).some(room => room.name === 'Project A pending room'), false,
+      'the pending record syncs only to its original project');
+    await p.evaluate(() => traceClose());
+  },
+
+  'account switching isolates pending trace queues without discarding the original account work': async t => {
+    const p = t.page, owner = await signup(p, 'queueowner'); await openApp(p);
+    await saveAs(p, 'Account-scoped trace queue');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    const viewer = await second(t, 'queueviewer');
+    await api(p, 'PUT', `/api/projects/${projectId}/shares`, { shares: { [viewer.u.id]: 'view' } });
+
+    const endpoint = `**/api/projects/${projectId}/trace/ops`;
+    const failPost = async route => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary trace failure.' }) });
+      } else await route.continue();
+    };
+    await p.route(endpoint, failPost);
+    const pendingRoom = await p.evaluate(() =>
+      traceCreate('room', { name: 'Owner-only pending room', area: 'Offline', order: 0 }));
+    await p.waitForFunction(() => traceSyncState === 'error' && traceOps.length === 1, undefined, { timeout: 10000 });
+
+    await p.evaluate(() => signOut());
+    await p.waitForURL(URL + '/login');
+    const viewerLogin = await p.request.post(URL + '/api/login', {
+      headers: H, data: { name: viewer.u.name, password: 'password123' },
+    });
+    if (!viewerLogin.ok()) throw new Error('viewer session login failed: ' + await viewerLogin.text());
+    await p.goto(URL + `/?p=${projectId}&u=${viewer.u.id}#trace`);
+    await p.waitForFunction(({ projectId, userId }) => host.srv && host.srv.id === projectId &&
+      host.user.id === userId && host.srv.access === 'view' && traceOps.length === 0,
+    { projectId, userId: viewer.u.id }, { timeout: 15000 });
+    await p.waitForSelector('#trace-app.trace-open');
+    const viewerState = await p.evaluate(async ({ ownerId, viewerId, projectId, pendingRoom }) => ({
+      roomVisible: !!P.trace.rooms[pendingRoom],
+      queue: traceOps.length,
+      ownerQueue: (await traceDbGet('queues', `${ownerId}:${projectId}`)).ops.length,
+      viewerQueue: await traceDbGet('queues', `${viewerId}:${projectId}`),
+    }), { ownerId: owner.id, viewerId: viewer.u.id, projectId, pendingRoom });
+    t.eq(viewerState, { roomVisible: false, queue: 0, ownerQueue: 1, viewerQueue: null },
+      'the viewer cannot see or load the owner account’s pending trace edit');
+
+    await p.evaluate(() => signOut());
+    await p.waitForURL(URL + '/login');
+    const ownerLogin = await p.request.post(URL + '/api/login', {
+      headers: H, data: { name: owner.name, password: 'password123' },
+    });
+    if (!ownerLogin.ok()) throw new Error('owner session login failed: ' + await ownerLogin.text());
+    await p.goto(URL + `/?p=${projectId}&u=${owner.id}#trace`);
+    await p.waitForFunction(({ projectId, ownerId, pendingRoom }) => host.srv && host.srv.id === projectId &&
+      host.user.id === ownerId && P.trace.rooms[pendingRoom] && traceOps.length === 1,
+    { projectId, ownerId: owner.id, pendingRoom }, { timeout: 15000 });
+    await p.unroute(endpoint, failPost);
+    await p.evaluate(() => traceSync(true));
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+    const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(saved.rooms[pendingRoom].name, 'Owner-only pending room',
+      'the original account can restore and synchronize its queued work');
+    await viewer.done();
+    await p.evaluate(() => traceClose());
+  },
+
+  'offline trace queue and photos survive a browser process restart': async t => {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'openschem-trace-restart-'));
+    let context;
+    try {
+      context = await chromium.launchPersistentContext(profile, {
+        headless: true, viewport: { width: 1200, height: 800 }, acceptDownloads: true,
+      });
+      let p = context.pages()[0] || await context.newPage();
+      const account = await signup(p, 'restart');
+      await openApp(p);
+      await saveAs(p, 'Trace process restart');
+      const projectId = await p.evaluate(() => host.srv.id);
+      await p.evaluate(() => traceOpen());
+      await p.waitForSelector('#trace-app.trace-open');
+      await p.evaluate(() => navigator.serviceWorker.ready);
+      await p.reload();
+      await p.waitForFunction(id => host.srv && host.srv.id === id, projectId);
+      await p.waitForFunction(() => traceVisible && traceSyncState === 'saved' && !traceSyncBusy);
+      await p.evaluate(() => traceProjectReady);
+      const deviceId = await p.evaluate(() => {
+        const panelId = traceCreatePanel('PNL1'), circuitId = traceId(), deviceId = traceId();
+        traceCreate('circuit', {
+          id: circuitId, breakerId: traceNewNativeId('breaker', circuitId), fn: 'CKT-RESTART',
+          panelId, slot: '1', amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+        });
+        traceCreate('device', {
+          id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId,
+          type: 'receptacle', tag: 'OUT1', order: 0,
+          feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+          verified: false, details: {}, control: {}, photos: [],
+        });
+        return deviceId;
+      });
+      await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+      const revision = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace.revision;
+
+      await context.setOffline(true);
+      await p.waitForFunction(() => !navigator.onLine);
+      const roomId = await p.evaluate(() => traceCreate('room', { name: 'Restart room', area: 'Main', order: 0 }));
+      const asset = await p.evaluate(id => {
+        const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
+        const context = canvas.getContext('2d'); context.fillStyle = '#467'; context.fillRect(0, 0, 2, 2);
+        const asset = 'trace-photo-processrestart123';
+        const image = canvas.toDataURL('image/jpeg');
+        const photo = { id: traceId(), asset, name: 'restart.jpg', size: Math.floor((image.length - image.indexOf(',') - 1) * 0.75) };
+        traceEdit('device', id, { photos: [photo] }, { [asset]: image });
+        return asset;
+      }, deviceId);
+      await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 2, undefined, { timeout: 20000 });
+      await p.waitForFunction(async () => (await traceDbGet('queues', traceScopeKey())).ops.length === 2);
+      await context.close();
+      context = null;
+
+      context = await chromium.launchPersistentContext(profile, {
+        headless: true, viewport: { width: 1200, height: 800 }, acceptDownloads: true,
+      });
+      await context.setOffline(true);
+      p = context.pages()[0] || await context.newPage();
+      await p.goto(URL + `/?p=${projectId}&u=${account.id}#trace`);
+      await p.waitForFunction(id => host.srv && host.srv.id === id && traceVisible, projectId, { timeout: 20000 });
+      await p.waitForFunction(({ roomId, deviceId }) => P.trace.rooms[roomId] && P.trace.devices[deviceId] &&
+        traceOps.length === 2 && traceSyncState === 'offline', { roomId, deviceId }, { timeout: 20000 });
+      const restored = await p.evaluate(({ deviceId, asset }) => ({
+        photo: P.trace.devices[deviceId].photos[0].asset,
+        data: P.assets[asset],
+        status: tracePhotoStatus(P.trace.devices[deviceId].photos[0]),
+      }), { deviceId, asset });
+      t.eq(restored.photo, asset);
+      t.ok(restored.data.startsWith('data:image/jpeg;base64,'), 'photo bytes persist in IndexedDB across process restart');
+      t.eq(restored.status, 'pending');
+      await context.setOffline(false);
+      await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+      const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+      t.eq(saved.rooms[roomId].name, 'Restart room');
+      t.eq(saved.devices[deviceId].photos[0].asset, asset);
+      t.eq(saved.revision, revision + 2, 'restart recovery applies each queued operation once');
+    } finally {
+      if (context) await context.close();
+      fs.rmSync(profile, { recursive: true, force: true });
+    }
+  },
+
+  'failed trace synchronization retains the queue and manual retry saves it once': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace retry');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    const deviceId = await p.evaluate(() => {
+      ensureTraceProject(P);
+      const panelId = traceCreatePanel('PNL1'), circuitId = traceId(), deviceId = traceId();
+      traceCreate('circuit', {
+        id: circuitId, breakerId: traceNewNativeId('breaker', circuitId), fn: 'CKT-RETRY',
+        panelId, slot: '1', amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+      });
+      traceCreate('device', {
+        id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId,
+        type: 'receptacle', tag: 'OUT1', order: 0,
+        feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+        verified: false, details: {}, control: {}, photos: [],
+      });
+      return deviceId;
+    });
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0 && !traceSyncBusy, undefined, { timeout: 20000 });
+    const revision = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace.revision;
+    const endpoint = `**/api/projects/${projectId}/trace/ops`;
+    const failPost = async route => {
+      if (route.request().method() === 'POST') {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Temporary trace failure.' }) });
+      } else {
+        await route.continue();
+      }
+    };
+    await p.route(endpoint, failPost);
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    const roomId = await p.evaluate(() => traceCreate('room', { name: 'Retry room', area: 'Main', order: 0 }));
+    const photoAssetId = await p.evaluate(id => {
+      const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
+      const context = canvas.getContext('2d'); context.fillStyle = '#222'; context.fillRect(0, 0, 2, 2);
+      const asset = 'trace-photo-retry123456789';
+      const image = canvas.toDataURL('image/jpeg', 0.9);
+      const photo = { id: traceId(), asset, name: 'retry.jpg', size: Math.floor((image.length - image.indexOf(',') - 1) * 0.75) };
+      traceEdit('device', id, { photos: [photo] }, { [asset]: image });
+      return asset;
+    }, deviceId);
+    await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 2, undefined, { timeout: 20000 });
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'error' && traceOps.length === 2, undefined, { timeout: 20000 });
+    t.ok((await p.textContent('#trace-app')).includes('Temporary trace failure.'));
+    const pending = await p.evaluate(async id => ({
+      ops: (await traceDbGet('queues', traceScopeKey())).ops,
+      photo: P.trace.devices[id].photos[0],
+      status: tracePhotoStatus(P.trace.devices[id].photos[0]),
+    }), deviceId);
+    t.eq(pending.ops.length, 2,
+      'failed upload remains in durable local storage');
+    t.eq(pending.photo.asset, photoAssetId);
+    t.eq(pending.status, 'pending', 'failed photo remains pending until server confirmation');
+    const unsaved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(unsaved.rooms[roomId], undefined,
+      'failed upload was not marked as saved on the server');
+    t.eq(unsaved.devices[deviceId].photos, []);
+
+    await p.unroute(endpoint, failPost);
+    await p.click('#trace-app [data-trace="sync"]');
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+    const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(saved.rooms[roomId].name, 'Retry room');
+    t.eq(saved.devices[deviceId].photos[0].asset, photoAssetId);
+    t.eq((await api(p, 'GET', `/api/projects/${projectId}/trace`)).assets[photoAssetId] !== undefined, true,
+      'photo upload is acknowledged after retry');
+    t.eq(saved.revision, revision + 2, 'manual retry applies both operations exactly once');
+
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    await p.evaluate(({ id, asset }) => {
+      const photo = P.trace.devices[id].photos[0];
+      traceEdit('device', id, { photos: [] }, {}, [asset]);
+      return photo.id;
+    }, { id: deviceId, asset: photoAssetId });
+    await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 1, undefined, { timeout: 20000 });
+    await p.route(endpoint, failPost);
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'error' && traceOps.length === 1, undefined, { timeout: 20000 });
+    t.eq((await api(p, 'GET', `/api/projects/${projectId}/trace`)).assets[photoAssetId] !== undefined, true,
+      'failed removal keeps the server photo until the operation is acknowledged');
+    const queuedRemoval = await p.evaluate(async () => (await traceDbGet('queues', traceScopeKey())).ops[0]);
+    t.eq(queuedRemoval.removeAttachments, [photoAssetId], 'photo deletion stays queued after a failed request');
+    await p.unroute(endpoint, failPost);
+    await p.click('#trace-app [data-trace="sync"]');
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+    const removed = await api(p, 'GET', `/api/projects/${projectId}/trace`);
+    t.eq(removed.trace.devices[deviceId].photos, []);
+    t.eq(removed.assets[photoAssetId], undefined, 'acknowledged photo removal deletes its stored asset');
+    await p.evaluate(() => traceClose());
+  },
+
+  'offline storage quota failures keep edits visible and recover on retry': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace storage quota');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    const roomId = await p.evaluate(() => {
+      window.__traceDbPutOriginal = traceDbPut;
+      traceDbPut = async () => { throw new DOMException('Storage quota exceeded', 'QuotaExceededError'); };
+      return traceCreate('room', { name: 'Quota recovery', area: 'Main', order: 0 });
+    });
+    await p.waitForFunction(() => traceSyncState === 'error' && traceOps.length === 1);
+    const failed = await p.evaluate(async id => ({
+      message: traceSyncMessage,
+      room: P.trace.rooms[id],
+      queue: await traceDbGet('queues', traceScopeKey()),
+    }), roomId);
+    t.ok(failed.message.includes('Storage quota exceeded'), 'storage failure is surfaced to the user');
+    t.eq(failed.room.name, 'Quota recovery', 'the optimistic trace record remains visible');
+    t.eq(failed.queue, null, 'the test confirms the IndexedDB write failed');
+
+    await p.evaluate(async () => {
+      traceDbPut = window.__traceDbPutOriginal;
+      delete window.__traceDbPutOriginal;
+      await traceSaveQueue();
+    });
+    t.eq(await p.evaluate(async () => (await traceDbGet('queues', traceScopeKey())).ops.length), 1,
+      'retry durably stores the operation before network synchronization');
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+    t.eq((await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace.rooms[roomId].name, 'Quota recovery');
+    await p.evaluate(() => traceClose());
+  },
+
+  'shared viewers can inspect trace photos but cannot change trace data': async t => {
+    const p = t.page, owner = await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace photo sharing');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    const deviceId = await p.evaluate(() => {
+      const panelId = traceCreatePanel('PNL1'), circuitId = traceId(), deviceId = traceId();
+      traceCreate('circuit', {
+        id: circuitId, breakerId: traceNewNativeId('breaker', circuitId), fn: 'CKT-PHOTO',
+        panelId, slot: '1', amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+      });
+      traceCreate('device', {
+        id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId,
+        type: 'receptacle', tag: 'OUT1', order: 0,
+        feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+        verified: false, details: {}, control: {}, photos: [],
+      });
+      return deviceId;
+    });
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+    const asset = await p.evaluate(id => {
+      const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
+      const context = canvas.getContext('2d'); context.fillStyle = '#467'; context.fillRect(0, 0, 2, 2);
+      const asset = 'trace-photo-sharedviewer1234';
+      const image = canvas.toDataURL('image/jpeg');
+      const photo = { id: traceId(), asset, name: 'shared.jpg', size: Math.floor((image.length - image.indexOf(',') - 1) * 0.75) };
+      traceEdit('device', id, { photos: [photo] }, { [asset]: image });
+      return asset;
+    }, deviceId);
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0, undefined, { timeout: 20000 });
+
+    const viewer = await second(t, 'alex');
+    await api(p, 'PUT', `/api/projects/${projectId}/shares`, { shares: { [viewer.u.id]: 'view' } });
+    await openApp(viewer.page, `?p=${projectId}`);
+    const shared = await api(viewer.page, 'GET', `/api/projects/${projectId}/trace`);
+    t.ok(shared.assets[asset], 'a project viewer receives referenced photo content');
+    const forbidden = await api(viewer.page, 'POST', `/api/projects/${projectId}/trace/ops`, {
+      operations: [{ id: 'viewer-photo-write-123', kind: 'create', recordType: 'room', recordId: 'nope', fields: { name: { value: 'Denied' } } }],
+    });
+    t.eq(forbidden.status, 403, 'shared viewers cannot add or modify trace records');
+    await viewer.done();
+    await p.evaluate(() => traceClose());
+  },
+
+  'clearing pending trace cache warns, discards local records and keeps the project usable': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace cache discard');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    await p.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    await p.evaluate(() => { commit(() => { P.desc = 'Unsaved schematic remains'; }); });
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    const ids = await p.evaluate(() => {
+      ensureTraceProject(P);
+      const panelId = traceCreatePanel('PNL1'), circuitId = traceId(), deviceId = traceId();
+      traceCreate('circuit', {
+        id: circuitId, breakerId: traceNewNativeId('breaker', circuitId), fn: 'CKT-CACHE',
+        panelId, slot: '1', amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+      });
+      traceCreate('device', {
+        id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId,
+        type: 'receptacle', tag: 'OUT1', order: 0,
+        feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+        verified: false, details: {}, control: {},
+      });
+      return {
+        panelId, circuitId, deviceId,
+        nativeIds: [P.trace.panels[panelId].nativeId, P.trace.circuits[circuitId].breakerId, P.trace.devices[deviceId].nativeId],
+      };
+    });
+    await p.waitForFunction(() => traceSyncState === 'offline' && traceOps.length === 3);
+    await p.waitForFunction(async () => (await traceDbGet('queues', traceScopeKey())).ops.length === 3);
+    const cancelled = await p.evaluate(async () => {
+      const original = window.confirm; let prompt = '';
+      window.confirm = message => { prompt = message; return false; };
+      try {
+        await traceClearCache();
+        const queue = await traceDbGet('queues', traceScopeKey());
+        return { prompt, count: queue && queue.ops.length, visibleOps: traceOps.length };
+      } finally { window.confirm = original; }
+    });
+    t.ok(cancelled.prompt.includes('Discard 3 unsynced trace operation(s)'));
+    t.eq([cancelled.count, cancelled.visibleOps], [3, 3], 'declining the warning preserves the durable queue');
+
+    const cleared = await p.evaluate(async () => {
+      const original = window.confirm;
+      window.confirm = () => true;
+      try {
+        await traceClearCache();
+        const queue = await traceDbGet('queues', traceScopeKey());
+        return {
+          queue,
+          ops: traceOps.length,
+          panels: Object.keys(P.trace.panels),
+          circuits: Object.keys(P.trace.circuits),
+          devices: Object.keys(P.trace.devices),
+          poolIds: P.pool.map(item => item.id),
+          desc: P.desc,
+          state: traceSyncState,
+        };
+      } finally { window.confirm = original; }
+    });
+    t.eq(cleared.queue, null);
+    t.eq(cleared.ops, 0);
+    t.eq([cleared.panels, cleared.circuits, cleared.devices], [[], [], []],
+      'discard restores the last server trace rather than leaving local-only records visible');
+    t.ok(ids.nativeIds.every(id => !cleared.poolIds.includes(id)), 'discard removes only unplaced local trace stubs');
+    t.eq(cleared.desc, 'Unsaved schematic remains', 'clearing trace cache preserves unrelated schematic edits');
+    t.eq(cleared.state, 'saved');
+
+    await p.context().setOffline(false);
+    await p.evaluate(() => traceSync(true));
+    const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq([Object.keys(saved.panels), Object.keys(saved.circuits), Object.keys(saved.devices)], [[], [], []],
+      'discarded native stubs are not reimported into server trace data');
+    await p.evaluate(() => traceClose());
+  },
+
+  'expired trace session keeps queued edits through reauthentication': async t => {
+    const p = t.page; const owner = await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace reauthentication');
+    const projectId = await p.evaluate(() => host.srv.id);
+    const ctx = await p.context().browser().newContext({ viewport: { width: 390, height: 844 } });
+    const phone = await ctx.newPage();
+    const login = await phone.request.post(URL + '/api/login', { headers: H, data: { name: owner.name, password: 'password123' } });
+    if (!login.ok()) throw new Error('second session login failed: ' + await login.text());
+    await phone.goto(URL + '/?p=' + encodeURIComponent(projectId));
+    await phone.waitForFunction(id => host.srv && host.srv.id === id, projectId);
+    await phone.evaluate(() => traceOpen());
+    await phone.waitForSelector('#trace-app.trace-open');
+    await phone.waitForFunction(() => traceSyncState === 'saved' && !traceSyncBusy);
+    const returnExpected = await phone.evaluate(() => location.pathname + location.search + location.hash);
+
+    await ctx.setOffline(true);
+    await phone.waitForFunction(() => !navigator.onLine);
+    const roomId = await phone.evaluate(() => traceCreate('room', { name: 'Pending after expiry', area: 'Main', order: 0 }));
+    await phone.waitForFunction(() => traceOps.length === 1 && traceSyncState === 'offline');
+    const changed = await api(p, 'POST', '/api/password', { old: 'password123', new: 'newpassword1' });
+    t.eq(changed.status, undefined, 'password change revokes the second session');
+    await ctx.setOffline(false);
+    await phone.waitForURL(url => url.pathname === '/login' && url.searchParams.has('return'), { timeout: 20000 });
+    t.eq(new globalThis.URL(phone.url()).searchParams.get('return'), returnExpected,
+      'expired session retains the open project and trace route for reauthentication');
+    await phone.fill('#name', owner.name);
+    await phone.fill('#pw', 'newpassword1');
+    await phone.click('#go');
+    await phone.waitForURL(URL + returnExpected);
+    await phone.waitForFunction(({ projectId, roomId }) => host.srv && host.srv.id === projectId &&
+      P.trace.rooms[roomId] && traceSyncState === 'saved' && traceOps.length === 0,
+    { projectId, roomId }, { timeout: 20000 });
+    const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(saved.rooms[roomId].name, 'Pending after expiry');
+    await phone.evaluate(() => traceClose());
+    await ctx.close();
+  },
+
+  'same-field trace conflicts retain both values until an explicit resolution': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace conflict');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    const roomId = await p.evaluate(() => traceCreate('room', { name: 'Kitchen', area: 'Main', order: 0 }));
+    const independentRoomId = await p.evaluate(() => traceCreate('room', { name: 'Bath', area: 'Upstairs', order: 1 }));
+    await p.waitForFunction(() => traceOps.length === 0 && traceSyncState === 'saved');
+    const remoteOp = await p.evaluate(id => {
+      const fieldRevision = Number(P.trace.fieldRevisions.room[id].name) || 0;
+      const recordRevision = Number(P.trace.recordRevisions.room[id].revision) || 0;
+      const op = {
+        id: traceId(), baseRevision: P.trace.revision, baseRecordRevision: recordRevision,
+        kind: 'update', recordType: 'room', recordId: id,
+        fields: { name: { base: 'Kitchen', baseFieldRevision: fieldRevision, value: 'Remote room' } },
+      };
+      return { revision: P.trace.revision, op };
+    }, roomId);
+
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    await p.evaluate(id => traceEdit('room', id, { name: 'Local room' }), roomId);
+    await p.evaluate(id => traceEdit('room', id, { name: 'Local bath' }), independentRoomId);
+    await p.waitForFunction(() => traceOps.length === 2 && traceSyncState === 'offline');
+    const remote = await api(p, 'POST', `/api/projects/${projectId}/trace/ops`, { operations: [remoteOp.op] });
+    t.ok(remote.results[0].accepted, 'the concurrent remote edit commits first');
+
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'conflict' && traceConflicts.length === 1 && traceOps.length === 1,
+      undefined, { timeout: 20000 })
+      .catch(async error => {
+        const state = await p.evaluate(() => ({ sync: traceSyncState, ops: traceOps.length, conflicts: traceConflicts.length,
+          name: P.trace.rooms[Object.keys(P.trace.rooms)[0]] && P.trace.rooms[Object.keys(P.trace.rooms)[0]].name }));
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}`);
+      });
+    const partial = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(partial.rooms[independentRoomId].name, 'Local bath',
+    'an independent edit in a partially conflicting batch is accepted');
+    t.eq(await p.evaluate(() => traceOps.length), 1,
+    'the client retains only the conflicting operation after acknowledging accepted work');
+    const conflictText = await p.textContent('.trace-conflicts');
+    t.ok(conflictText.includes('Remote room') && conflictText.includes('Local room'),
+      'the conflict panel presents both values');
+    t.eq(await p.evaluate(id => [P.trace.rooms[id].name, traceRemoteState.rooms[id].name], roomId),
+      ['Local room', 'Remote room'], 'replaying local edits must not mutate the canonical remote snapshot');
+    await p.click('.trace-conflicts [data-trace="resolve-local"]');
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0 && traceConflicts.length === 0, undefined, { timeout: 20000 })
+      .catch(async error => {
+        const state = await p.evaluate(() => ({ sync: traceSyncState, ops: traceOps.length, conflicts: traceConflicts.length,
+          message: traceSyncMessage, name: P.trace.rooms[Object.keys(P.trace.rooms)[0]] && P.trace.rooms[Object.keys(P.trace.rooms)[0]].name,
+          conflict: traceConflicts[0] && traceConflicts[0].details,
+          operation: traceConflicts[0] && traceConflicts[0].operation,
+          revisions: traceRemoteState && traceRemoteState.fieldRevisions }));
+        throw new Error(`${error.message}; state=${JSON.stringify(state)}`);
+      });
+    const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(saved.rooms[roomId].name, 'Local room', 'the selected local value is resubmitted against the latest revision');
+    t.eq(saved.rooms[independentRoomId].name, 'Local bath');
+    t.eq(saved.revision, remote.trace.revision + 2,
+      'the independent batch edit and explicitly resolved conflict are each applied once');
+    await p.evaluate(() => traceClose());
+  },
+
+  'delete-edit trace conflicts preserve the local edit when explicitly restored': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Trace delete edit');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    const roomId = await p.evaluate(() => traceCreate('room', { name: 'Kitchen', area: 'Main', order: 0 }));
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0);
+    const revision = await p.evaluate(() => P.trace.revision);
+    const deletion = await p.evaluate(id => ({
+      id: traceId(), baseRevision: P.trace.revision,
+      baseRecordRevision: Number(P.trace.recordRevisions.room[id].revision),
+      kind: 'delete', recordType: 'room', recordId: id, fields: {},
+    }), roomId);
+
+    await p.context().setOffline(true);
+    await p.waitForFunction(() => !navigator.onLine);
+    await p.evaluate(id => traceEdit('room', id, { name: 'Local kitchen' }), roomId);
+    await p.waitForFunction(() => traceOps.length === 1 && traceSyncState === 'offline');
+    const remote = await api(p, 'POST', `/api/projects/${projectId}/trace/ops`, { operations: [deletion] });
+    t.ok(remote.results[0].accepted, 'the remote delete commits first');
+
+    await p.context().setOffline(false);
+    await p.waitForFunction(() => traceSyncState === 'conflict' && traceConflicts.length === 1, undefined, { timeout: 20000 });
+    const text = await p.textContent('.trace-conflicts');
+    t.ok(text.includes('"deleted":true') && text.includes('Local kitchen'),
+      'the conflict shows the remote deletion and the local field value');
+    await p.click('.trace-conflicts [data-trace="resolve-local"]');
+    await p.waitForFunction(() => traceSyncState === 'saved' && traceOps.length === 0 && traceConflicts.length === 0, undefined, { timeout: 20000 });
+    const saved = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(saved.rooms[roomId].name, 'Local kitchen', 'explicit keep-local restores the stable record and its edit');
+    t.eq(saved.rooms[roomId].deleted, false);
+    t.eq(saved.revision, remote.trace.revision + 1, 'restore is an acknowledged operation');
+    t.ok(saved.revision > revision);
+    await p.evaluate(() => traceClose());
+  },
+
+  'undoing generated pages also reverts the server generation record': async t => {
+    const p = t.page; await signup(p, 'devon'); await openApp(p); await saveAs(p, 'Generation undo');
+    const projectId = await p.evaluate(() => host.srv.id);
+    await p.evaluate(() => traceOpen());
+    await p.waitForSelector('#trace-app.trace-open');
+    const circuitId = await p.evaluate(() => {
+      ensureTraceProject(P);
+      const panelId = traceCreatePanel('PNL1');
+      const id = traceId(), deviceId = traceId();
+      traceCreate('circuit', {
+        id, breakerId: traceNewNativeId('breaker', id), fn: 'CKT1', panelId, slot: '1',
+        amps: '15', poles: 1, protection: 'unknown', protectionSource: 'unknown',
+      });
+      traceCreate('device', {
+        id: deviceId, nativeId: traceNewNativeId('device', deviceId), circuitId: id,
+        type: 'receptacle', tag: 'OUT1', order: 0,
+        feed: { sourceType: 'unknown', sourceId: '', conductors: [] },
+        verified: false, details: {}, control: {},
+      });
+      return id;
+    });
+    await p.waitForFunction(() => traceOps.length === 0 && traceSyncState === 'saved');
+    await p.evaluate(id => traceGenerate(id, 'initial'), circuitId);
+    await p.waitForFunction(id => traceOps.length === 0 && P.trace.generation[id], circuitId);
+    t.ok((await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace.generation[circuitId],
+      'generation metadata is synchronized');
+
+    await p.evaluate(() => undo());
+    await p.waitForFunction(() => traceOps.length === 0 && traceSyncState === 'saved');
+    const afterUndo = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.eq(Object.prototype.hasOwnProperty.call(afterUndo.generation, circuitId), false,
+      'undo removes the generated metadata from the canonical server state');
+    await p.evaluate(() => redo());
+    await p.waitForFunction(id => traceOps.length === 0 && traceSyncState === 'saved' && P.trace.generation[id], circuitId);
+    const afterRedo = (await api(p, 'GET', `/api/projects/${projectId}/trace`)).trace;
+    t.ok(afterRedo.generation[circuitId], 'redo restores the generated metadata on the server');
+    await p.evaluate(() => traceClose());
   },
 };

@@ -21,6 +21,22 @@ Object.assign(SYM, {
             conns: [[0, -8, 'LINE'], [0, 8, 'LOAD'], [8, -8, 'PN'], [8, 8, 'N LOAD']], box: [-6, -8, 11, 8],
             draw: () => `<path d="${noC(0)}${cbX(0)}M8,-8V-4.5M8,4.5V8"/><rect x="-6" y="-4.5" width="17" height="9" stroke-width="0.25"/>`,
             texts: () => [[6.5, 0.8, 'AF', 2]] }, RES),
+  rbrkdual: Object.assign({ name: 'Dual-function breaker', cat: 'Home: panel', prefix: 'BRK', brk: 'Dual function', poles: 1, amps: '15',
+            conns: [[0, -8, 'LINE'], [0, 8, 'LOAD'], [8, -8, 'PN'], [8, 8, 'N LOAD']], box: [-6, -8, 11, 8],
+            draw: () => `<path d="${noC(0)}${cbX(0)}M8,-8V-4.5M8,4.5V8"/><rect x="-6" y="-4.5" width="17" height="9" stroke-width="0.25"/>`,
+            texts: () => [[6.5, 0.8, 'GF/AF', 1.6]] }, RES),
+  rbrk2gf: Object.assign({ name: 'GFCI breaker 2P', cat: 'Home: panel', prefix: 'BRK', brk: 'GFCI', poles: 2, amps: '30',
+            conns: [[-4, -8, 'L1'], [-4, 8, 'T1'], [4, -8, 'L2'], [4, 8, 'T2'], [12, -8, 'PN'], [12, 8, 'N LOAD']],
+            box: [-8, -8, 15, 8], draw: () => `<path d="${noC(-4)}${noC(4)}${cbX(-4)}${cbX(4)}M12,-8V-4.5M12,4.5V8"/><rect x="-8" y="-4.5" width="23" height="9" stroke-width="0.25"/>`,
+            texts: () => [[10, 0.8, 'GF', 2]] }, RES),
+  rbrk2af: Object.assign({ name: 'AFCI breaker 2P', cat: 'Home: panel', prefix: 'BRK', brk: 'AFCI', poles: 2, amps: '30',
+            conns: [[-4, -8, 'L1'], [-4, 8, 'T1'], [4, -8, 'L2'], [4, 8, 'T2'], [12, -8, 'PN'], [12, 8, 'N LOAD']],
+            box: [-8, -8, 15, 8], draw: () => `<path d="${noC(-4)}${noC(4)}${cbX(-4)}${cbX(4)}M12,-8V-4.5M12,4.5V8"/><rect x="-8" y="-4.5" width="23" height="9" stroke-width="0.25"/>`,
+            texts: () => [[10, 0.8, 'AF', 2]] }, RES),
+  rbrk2dual: Object.assign({ name: 'Dual-function breaker 2P', cat: 'Home: panel', prefix: 'BRK', brk: 'Dual function', poles: 2, amps: '30',
+            conns: [[-4, -8, 'L1'], [-4, 8, 'T1'], [4, -8, 'L2'], [4, 8, 'T2'], [12, -8, 'PN'], [12, 8, 'N LOAD']],
+            box: [-8, -8, 15, 8], draw: () => `<path d="${noC(-4)}${noC(4)}${cbX(-4)}${cbX(4)}M12,-8V-4.5M12,4.5V8"/><rect x="-8" y="-4.5" width="23" height="9" stroke-width="0.25"/>`,
+            texts: () => [[10, 0.8, 'GF/AF', 1.6]] }, RES),
   rnbar:  { name: 'Neutral bar', cat: 'Home: panel', prefix: null, role: 'bar', pot: 'N', res: true,
             conns: [[-16, 0, 'N'], [-8, 0, 'N'], [0, 0, 'N'], [8, 0, 'N'], [16, 0, 'N']], box: [-18, -1, 18, 2],
             draw: () => '<rect x="-18" y="0" width="36" height="1.6" fill="#000"/>', texts: () => [[-21, 1.6, 'N', 3, true]] },
@@ -73,9 +89,13 @@ Object.assign(SYM, {
             conns: [[-4, -8, 'L1'], [4, -8, 'L2/N'], [0, 8, 'G']], box: [-8, -8, 8, 8],
             draw: () => '<path d="M-4,-8V-4M4,-8V-4M0,4V8"/><rect x="-8" y="-4" width="16" height="8"/>',
             texts: () => [[0, 0.8, 'APPL', 2.2, true]] }, RES),
+  rbox:   Object.assign({ name: 'Shared device box', cat: 'Home: boxes', prefix: 'BOX', fp: true,
+            conns: [], box: [-6, -6, 6, 6],
+            draw: () => '<rect x="-6" y="-6" width="12" height="12"/><path d="M-3,-3H3M-3,0H3M-3,3H3"/>',
+            texts: () => [[0, 1, 'BOX', 2.2, true]] }, RES),
 });
-SYMORDER.push('rpnl', 'rbrk1', 'rbrk2', 'rbrkgf', 'rbrkaf', 'rnbar', 'rgbar', 'rswt', 'rsw3', 'rsw4', 'rdim', 'rout', 'routgf', 'routsw', 'rout240', 'rlgt', 'rfan', 'rsmk', 'rjbx', 'rapp');
-const BRK_LOAD = { rbrk1: [1], rbrkgf: [1, 3], rbrkaf: [1, 3], rbrk2: [1, 3] };
+SYMORDER.push('rpnl', 'rbrk1', 'rbrk2', 'rbrkgf', 'rbrkaf', 'rbrkdual', 'rbrk2gf', 'rbrk2af', 'rbrk2dual', 'rnbar', 'rgbar', 'rswt', 'rsw3', 'rsw4', 'rdim', 'rout', 'routgf', 'routsw', 'rout240', 'rlgt', 'rfan', 'rsmk', 'rjbx', 'rapp', 'rbox');
+const BRK_LOAD = { rbrk1: [1], rbrkgf: [1, 3], rbrkaf: [1, 3], rbrkdual: [1, 3], rbrk2: [1, 3], rbrk2gf: [1, 3, 5], rbrk2af: [1, 3, 5], rbrk2dual: [1, 3, 5] };
 
 // ---------- project settings ----------
 const DEF_SETTINGS = { terms: 'eng', tagStyle: 'eng', numbering: 'house', fpSymbols: 'simple', connLabels: true, industrial: true,
@@ -88,6 +108,7 @@ function ensureProject(p) {
   p.revs = p.revs || []; p.todos = p.todos || [];
   p.units = p.units === 'metric' ? 'metric' : 'imperial';
   for (const lv of p.levels) { if (!(lv.scale > 0)) lv.scale = defaultScale(p.units); lv.shapes = lv.shapes || []; }
+  if (typeof ensureTraceProject === 'function') ensureTraceProject(p);
   return p;
 }
 function* allItems() { for (const pg of P.pages) yield* pg.items; yield* (P.pool || []); }
@@ -199,7 +220,8 @@ function panelRows() {
     for (const o of allItems()) { const od = SYM[o.sym]; if (o.fn === fn && fn && od && od.res && !od.brk && od.prefix !== 'PNL' && o.loc) rooms.add(niceRoom(o.loc)); }
     const cpage = P.pages.find(p => p.kind !== 'floor' && p.fn === fn && fn);
     groups.get(pn).push({ slot: it.slot || '', circuit: fn ? (home() || S().reportCols === 'plain' ? friendlyCkt(fn) : '=' + fn) : '-', brk: dispTag(it.tag),
-      amps: it.amps || d.amps, poles: String(d.poles), type: d.brk, desc: it.desc || (cpage ? cpage.desc : ''), rooms: [...rooms].sort(natCmp).join(', '), goto: it.id, ...(({ load, pct, vd, len, awg }) => ({ load, pct, vd, len, awg }))(circuitInfo(it)) });
+      amps: it.amps || d.amps, poles: String(d.poles), type: d.brk, desc: it.desc || (cpage ? cpage.desc : ''), rooms: [...rooms].sort(natCmp).join(', '), goto: it.id,
+      ...(({ load, loadUnknown, pct, vd, len, awg, traceCircuitId }) => ({ load, loadUnknown, pct, vd, len, awg, traceCircuitId }))(circuitInfo(it)) });
   }
   for (const l of groups.values()) l.sort((a, b) => natCmp(a.slot, b.slot) || natCmp(a.circuit, b.circuit));
   return groups;
@@ -207,7 +229,10 @@ function panelRows() {
 async function exportPanel() {
   buildIndex();
   const rows = [];
-  for (const [pn, list] of panelRows()) for (const r of list) rows.push([pn, r.slot, r.circuit, r.brk, r.amps, r.poles, r.type, r.desc, r.rooms, Math.round(r.load), r.load ? Math.round(r.pct * 10) / 10 : '', r.vd == null ? '' : Math.round(r.vd * 10) / 10]);
+  for (const [pn, list] of panelRows()) for (const r of list) rows.push([pn, r.slot, r.circuit, r.brk, r.amps, r.poles, r.type, r.desc, r.rooms,
+    r.load == null ? (r.loadUnknown ? 'Unknown' : '') : Math.round(r.load),
+    r.pct == null ? '' : Math.round(r.pct * 10) / 10,
+    r.vd == null ? (r.traceCircuitId ? 'Unknown' : '') : Math.round(r.vd * 10) / 10]);
   const csv = toCSV(['Panel', 'Slot', 'Circuit', 'Breaker', 'Amps', 'Poles', 'Type', 'Description', 'Rooms', 'Load (VA)', '% of breaker', 'Voltage drop %'], rows);
   const p = await host.saveText(csv, (P.name || 'project').replace(/[\\/:*?"<>|]/g, '_') + ' panel schedule.csv');
   if (p) flash('Exported ' + p);

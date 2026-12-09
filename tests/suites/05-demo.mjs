@@ -75,6 +75,23 @@ export const tests = {
             TT.some(T => T.z0 != null || T.z1 != null), TT.some(T => T.adds.length), TT.some(T => T.cuts.length), Ls.every(L => !L.err), Ls.some(L => L.geom.neg.some(n => n.label === 'Opening' || n.label === 'Door')), Ls.some(L => L.geom.neg.some(n => /Bathtub|Range|Refrigerator|Water heater/.test(n.label))),
             Ls.some(L => L.slivers.length), ['tilecuts', 'tileorder'].every(r => reps.has(r)), TT.some(T => tileCutPlan(T, tileLayout(T)).rows.some(r => r.from !== 'New tile'))]; })(),
         layoutPlaced: P.pages.some(p => p.kind === 'layout' && p.lay.some(o => o.t === 'dev') && p.lay.some(o => o.t === 'rail') && p.lay.some(o => o.t === 'duct')),
+        trace: (() => {
+          const devices = Object.values(P.trace.devices), boxes = Object.values(P.trace.boxes);
+          const branch = devices.some(d => devices.filter(child => child.feed && child.feed.sourceType === 'device' && child.feed.sourceId === d.id).length >= 2);
+          const sharedBox = boxes.some(box => {
+            const circuits = new Set(box.members.map(id => P.trace.devices[id] && P.trace.devices[id].circuitId));
+            return circuits.size > 1;
+          });
+          const photo = devices.some(d => (d.photos || []).some(photo => P.assets[photo.asset]));
+          return [
+            devices.filter(d => d.circuitId === Object.values(P.trace.circuits).find(c => c.fn === 'CKT6').id).length >= 12,
+            branch,
+            devices.some(d => d.feed && d.feed.sourceType === 'unknown' && !d.verified),
+            sharedBox,
+            P.pages.filter(p => p.traceGenerated && p.fn === 'CKT6').length > 1,
+            photo,
+          ];
+        })(),
       };
     });
     t.eq(f.industrial, [], 'industrial symbols missing'); t.eq(f.home, [], 'home symbols missing'); t.eq(f.boxes, [], 'boxes missing');
@@ -92,6 +109,7 @@ export const tests = {
     t.ok(f.tubes.length >= 10 && new Set(f.tubes.map(w => w.od)).size >= 3 && f.tubes.every(w => w.color && w.len && w.part), 'tubes with sizes, colors, lengths and part numbers');
     t.ok(f.slShared, 'single-line symbols share devices with multi-line symbols'); t.ok(f.solXref, 'valve solenoids cross-reference their valves, one valve with two solenoids');
     t.ok(f.pnSl, 'pneumatic pressure switch is the same device as its contact'); t.ok(f.valveActs, 'valve actuators and detent'); t.ok(f.partPrefix, 'part numbers are manufacturer code and order number');
+    t.eq(f.trace, Array(6).fill(true), 'residential trace branch, unknown feed, shared box, continuation pages and sample photo');
    }
   },
   'demo project pages render, and the voltage drop shows on the panel schedule': async t => {

@@ -101,10 +101,10 @@ const FP_ARCH = {
 const FP_MAP = {
   simple: { rout: ['outlet'], routgf: ['outlet', '', 0, 'GFCI'], routsw: ['outlet', '', 0, 'SW'], rout240: ['outlet', '', 0, '240V'],
     rlgt: ['light'], rfan: ['fan'], rswt: ['sw'], rsw3: ['sw', '', 0, '3-way'], rsw4: ['sw', '', 0, '4-way'], rdim: ['dim'],
-    rsmk: ['smoke'], rjbx: ['jbox', 'J', 3], rapp: ['app', 'APP', 2], rpnl: ['panel'] },
+    rsmk: ['smoke'], rjbx: ['jbox', 'J', 3], rapp: ['app', 'APP', 2], rpnl: ['panel'], rbox: ['jbox', 'BOX', 2.2] },
   arch: { rout: ['outlet'], routgf: ['outlet', '', 0, 'GFI'], routsw: ['outletsw'], rout240: ['out240'],
     rlgt: ['light'], rfan: ['fan'], rswt: ['sw', 'S', 5], rsw3: ['sw', 'S3', 4.4], rsw4: ['sw', 'S4', 4.4], rdim: ['sw', 'SD', 4.4],
-    rsmk: ['smoke', 'SD', 2], rjbx: ['jbox', 'J', 2.6], rapp: ['app', 'APP', 1.8], rpnl: ['panel'] },
+    rsmk: ['smoke', 'SD', 2], rjbx: ['jbox', 'J', 2.6], rapp: ['app', 'APP', 1.8], rpnl: ['panel'], rbox: ['jbox', 'BOX', 1.8] },
 };
 function fpGlyph(sym, style) {
   const m = (FP_MAP[style] || FP_MAP.simple)[(SYM[sym] && SYM[sym].fpAs) || sym] || ['jbox', '?', 3];
@@ -253,14 +253,17 @@ const BOX_MODES = ['room', 'roomoval', 'roomcirc', 'area'];
 
 function fpPlaceAt(pg, lv, q) {
   const keep = placeItemId;
+  let placedId = '';
   commit(() => {
     let it;
     if (keep) it = itemById(keep);
     else { it = makeItem(placeSym, 0, 0, 0, { fn: '', loc: '' }); P.pool.push(it); }
     if (!it) return;
+    placedId = it.id;
     const old = placeOf(it.id); if (old) old.lv.places = old.lv.places.filter(x => x !== old.pl);
     const pl = { id: uid(), item: it.id, x: q[0], y: q[1], rot: placeRot }; lv.places.push(pl); autoRoom(lv, pl); sel = new Set([pl.id]);
   });
+  if (placedId && typeof traceAssignFloorPlacement === 'function') traceAssignFloorPlacement(lv, placedId);
   if (keep) setMode('select'); else { const s = toSheet(pg, q[0], q[1]); drawFpGhost(pg, ...s); }
 }
 // adds a corner to the room shape being drawn; closing on the first corner finishes it
@@ -451,11 +454,16 @@ function addRoom(pg, pts, shape, onMade) {
   dialog('New room', [['name', 'Room name', '']], v => {
     if (!v.name) return false;
     const lv = levelOf(pg);
+    let madeRoom = null;
     commit(() => {
-      const rm = { id: uid(), name: v.name, pts }; if (shape) rm.shape = shape; lv.rooms.push(rm); if (onMade) onMade(rm);
-      for (const pl of lv.places) if (inPoly([pl.x, pl.y], roomPoly(rm))) autoRoom(lv, pl);
-      sel = new Set([rm.id]);
+      madeRoom = { id: uid(), name: v.name, pts }; if (shape) madeRoom.shape = shape; lv.rooms.push(madeRoom); if (onMade) onMade(madeRoom);
+      for (const pl of lv.places) if (inPoly([pl.x, pl.y], roomPoly(madeRoom))) autoRoom(lv, pl);
+      sel = new Set([madeRoom.id]);
     });
+    if (madeRoom && typeof traceLinkFloorRoom === 'function') {
+      traceLinkFloorRoom(lv, madeRoom);
+      for (const pl of lv.places) if (inPoly([pl.x, pl.y], roomPoly(madeRoom)) && typeof traceAssignFloorPlacement === 'function') traceAssignFloorPlacement(lv, pl.item);
+    }
   });
 }
 function finishPoly(pg) {
@@ -571,7 +579,18 @@ function removeImage() { const lv = levelOf(page()); if (lv && lv.image && confi
 function roomNames() { const s = new Set(); for (const lv of P.levels || []) for (const r of lv.rooms) s.add(r.name); for (const it of allItems()) if (it.loc && SYM[it.sym] && SYM[it.sym].res) s.add(it.loc); return [...s].sort(natCmp); }
 function unplacedDevices() {
   const placed = new Set(); for (const lv of P.levels || []) for (const pl of lv.places) placed.add(pl.item);
-  return [...allItems()].filter(it => SYM[it.sym] && SYM[it.sym].fp && !placed.has(it.id)).sort((a, b) => natCmp(a.tag, b.tag));
+  const traced = new Map(Object.values(P.trace && P.trace.devices || {}).filter(d => !d.deleted && d.nativeId).map(d => [d.nativeId, { record: d, kind: 'device' }]));
+  for (const box of Object.values(P.trace && P.trace.boxes || {})) {
+    if (!box.deleted && box.nativeId) traced.set(box.nativeId, { record: box, kind: 'box' });
+  }
+  return [...allItems()].filter(it => SYM[it.sym] && SYM[it.sym].fp && !placed.has(it.id)).map(it => {
+    const entry = traced.get(it.id), record = entry && entry.record, room = record && P.trace.rooms[record.roomId];
+    const floor = room && !room.deleted && room.area || (levelOf(page()) || {}).name || 'Unassigned floor';
+    const roomName = room && !room.deleted ? room.name : record && record.location || it.loc || 'Unassigned room';
+    const members = entry && entry.kind === 'box' ? (record.members || []).map(id => (P.trace.devices[id] || {}).tag || id).join(', ') : '';
+    const label = members ? `${record.name || 'Shared box'} (${members})` : entry && entry.kind === 'box' ? record.name || 'Shared box' : dispFull(it.fn, it.loc, it.tag);
+    return { item: it, group: `${floor} / ${roomName}`, label, matchText: `${floor} ${roomName} ${label} ${SYM[it.sym].name}`.toLowerCase() };
+  }).sort((a, b) => natCmp(a.group, b.group) || natCmp(a.label, b.label));
 }
 function roomRealInfo(lv, r) {
   const k = lvScale(lv), bb = bboxPts(r.pts);
@@ -611,6 +630,13 @@ function renderFloorProps(pg) {
   if (ids.length > 1) { el.innerHTML = `<div class="ident">${ids.length} objects selected</div><div class="btnrow"><button class="btn" data-act="rotateSel">Rotate (R)</button><button class="btn" data-act="delSel">Delete</button></div>`; return; }
   const im = lv.image;
   const un = unplacedDevices();
+  const unplacedGroups = new Map();
+  for (const entry of un) {
+    if (!unplacedGroups.has(entry.group)) unplacedGroups.set(entry.group, []);
+    unplacedGroups.get(entry.group).push(entry);
+  }
+  const unplacedHTML = un.length ? `<input type="search" data-fp-filter aria-label="Filter unplaced devices" placeholder="Filter by floor, room or device">
+    <div class="fnlist" data-fp-unplaced-list>${[...unplacedGroups.entries()].map(([group, devices]) => `<section data-fp-group><b>${esc(group)}</b>${devices.map(entry => `<button type="button" data-fpplace="${esc(entry.item.id)}" data-fp-match="${esc(entry.matchText)}"><span>${esc(entry.label)}</span><span class="r">place</span></button>`).join('')}</section>`).join('')}</div>` : '<span class="note">Every device is placed.</span>';
   el.innerHTML = `<div class="ident">${esc(pageName(pg))}</div><div class="sub">${esc(pg.desc)} · ${esc(fpViewName(pg))}</div>
     <div class="pgrp"><h4>Page</h4>${row('fpg.desc', 'Description', pg.desc)}${row('lv.name', 'Level name', lv.name)}${row('lv.scale', 'Drawing scale', formatScale(lvScale(lv)), 'text', 'list="dl-scale"')}<datalist id="dl-scale">${scaleOptions(unitsOf()).map(o => `<option value="${esc(o[0])}">`).join('')}</datalist>${pg.view === 'area' ? '<div class="btnrow"><button class="btn small" data-act="setArea">Redraw area</button></div>' : ''}</div>
     <div class="pgrp"><h4>Background image</h4>${im ? `${row('img.opacity', 'Opacity', Math.round((im.opacity ?? 0.5) * 100), 'number', 'min="5" max="100" step="5"')}${row('img.w', 'Width (mm)', im.w, 'number', 'step="1"')}
@@ -619,8 +645,24 @@ function renderFloorProps(pg) {
       : '<div class="note">Import a photo or scan of your floor plan (PNG or JPG) and trace rooms over it.</div><div class="btnrow"><button class="btn small" data-act="importImage">Import image...</button></div>'}</div>
     <div class="pgrp"><h4>Rooms</h4><div class="note">${lv.rooms.length} room(s). Use Room (box) or Room (shape) in the toolbar to draw.</div></div>
     <div class="pgrp"><h4>Circuit colors</h4>${ckRows()}</div>
-    <div class="pgrp"><h4>Not on a floor plan yet</h4><div class="fnlist">${un.length ? un.map(it => `<div data-fpplace="${it.id}"><span>${esc(dispFull(it.fn, it.loc, it.tag))}</span><span class="r">place</span></div>`).join('') : '<span class="note">Every device is placed.</span>'}</div></div>`;
+    <div class="pgrp"><h4>Not on a floor plan yet</h4>${unplacedHTML}</div>`;
 }
+
+document.addEventListener('input', e => {
+  const filter = e.target.closest('[data-fp-filter]');
+  if (!filter) return;
+  const list = filter.parentElement.querySelector('[data-fp-unplaced-list]');
+  if (!list) return;
+  const query = filter.value.trim().toLowerCase();
+  for (const group of list.querySelectorAll('[data-fp-group]')) {
+    let visible = 0;
+    for (const item of group.querySelectorAll('[data-fpplace]')) {
+      item.hidden = query && !item.dataset.fpMatch.includes(query);
+      if (!item.hidden) visible++;
+    }
+    group.hidden = visible === 0;
+  }
+});
 function fpPropChange(scope, key, v) {
   const pg = page(); const lv = levelOf(pg);
   if (scope === 'shp') { const list = lvShapes(lv).filter(s => sel.has(s.id)); if (list.length) commit(() => { for (const s of list) applyShapeProp(pg, lv, s, key, v); }); return true; }
@@ -642,6 +684,7 @@ function fpPropChange(scope, key, v) {
     const f = findFp([...sel][0]); if (!f || f.kind !== 'room') return true;
     if (key === 'shape') { commit(() => { const b = bboxPts(f.r.pts); f.r.pts = rectPts(b); if (v === 'circle') { const s = Math.max(b[2] - b[0], b[3] - b[1]); f.r.pts = rectPts([b[0], b[1], b[0] + s, b[1] + s]); } if (v) f.r.shape = v; else delete f.r.shape; for (const pl of f.lv.places) autoRoom(f.lv, pl); }); return true; }
     commit(() => { const old = f.r.name; for (const it of allItems()) if (it.loc === old) it.loc = v; f.r.name = v; });
+    if (typeof traceUpdateFloorRoom === 'function') traceUpdateFloorRoom(f.lv, f.r);
     return true;
   }
   if (scope === 'fpi') {

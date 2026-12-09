@@ -58,6 +58,10 @@ function usedUserDefs() {
 function pruneAssets() {
   const used = new Set(); for (const lv of P.levels || []) if (lv.image) used.add(lv.image.asset);
   for (const pg of P.pages) for (const g of pg.gfx || []) if (g.asset) used.add(g.asset);
+  for (const d of Object.values((P.trace && P.trace.devices) || {})) {
+    if (d.deleted) continue;
+    for (const photo of d.photos || []) if (photo && photo.asset) used.add(photo.asset);
+  }
   return Object.fromEntries(Object.entries(P.assets || {}).filter(([k]) => used.has(k)));
 }
 // assets no longer used (deleted images) are left out of the saved file but kept in memory for undo

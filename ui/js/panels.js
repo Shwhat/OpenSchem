@@ -31,6 +31,7 @@ function renderDevices() {
   const inp = $('#devsearch'); inp.oninput = () => { devFilter = inp.value; renderDevices(); const i2 = $('#devsearch'); i2.focus(); i2.setSelectionRange(i2.value.length, i2.value.length); };
 }
 function gotoItem(id) {
+  if (String(id).startsWith('trace:') && typeof traceOpenRecord === 'function') { traceOpenRecord(id); return; }
   if (String(id).startsWith('page:')) { goPage(id.slice(5)); return; }
   const fs = findShape(id); if (fs) { showShape(fs.lv, fs.s); return; }
   const f = findItem(id); if (!f) return;
@@ -105,6 +106,7 @@ function renderProps() {
     return;
   }
   const it = f.it;
+  const traceDeviceRecord = it.traceId && P.trace && P.trace.devices[it.traceId] && !P.trace.devices[it.traceId].deleted ? P.trace.devices[it.traceId] : null;
   if (it.sym === 'text') {
     el.innerHTML = `<div class="ident">Text</div><div class="pgrp">${row('it.text', 'Text', it.text, 'textarea')}${row('it.size', 'Height (mm)', it.size || 3.5, 'number', 'step="0.5" min="1"')}<div class="prow"><label>Bold</label><input type="checkbox" data-k="it.bold" ${it.bold ? 'checked' : ''} style="width:auto"></div>${(userLayers().length ? row('ly.set', 'Layer', '', 'select', layerOptions(it.layer)) : '')}</div><div class="btnrow"><button class="btn" data-act="delSel">Delete</button></div>`;
     return;
@@ -129,7 +131,7 @@ function renderProps() {
     if (d.brk) {
       const ci = circuitInfo(it);
       s += row('it.run', 'Run length', it.run || '', 'text', `placeholder="${ci.len && !it.run ? esc(Math.round(ci.len) + ' ft from cables') : 'e.g. 50 ft'}"`);
-      s += `<div class="note">Load ${Math.round(ci.load)} VA, ${fmtPct(ci.pct)} of ${ci.amps} A at ${ci.volts} V${ci.vd != null ? `, voltage drop ${fmtPct(ci.vd)} (${ci.awg} AWG, ${Math.round(ci.len)} ft)` : ''}${ci.pct > 80 ? ' · above 80%' : ''}${ci.vd > 3 ? ' · above 3% drop' : ''}</div>`;
+      s += `<div class="note">${ci.load == null ? 'Load unknown' : `Load ${Math.round(ci.load)} VA, ${fmtPct(ci.pct)} of ${ci.amps} A at ${ci.volts} V`}${ci.vd != null ? `, voltage drop ${fmtPct(ci.vd)} (${ci.awg} AWG, ${Math.round(ci.len)} ft)` : it.traceCircuitId ? ', voltage drop unknown' : ''}${ci.pct > 80 ? ' · above 80%' : ''}${ci.vd > 3 ? ' · above 3% drop' : ''}</div>`;
       const pans = [...IX.dev.values()].filter(x => x.items.some(i => i.sym === 'rpnl')).map(x => x.tag);
       s += row('it.slot', 'Panel slot', it.slot || '') + row('it.amps', 'Amps', '', 'select', ['15', '20', '25', '30', '40', '50', '60'].map(a => `<option ${String(it.amps || d.amps) === a ? 'selected' : ''}>${a}</option>`).join(''));
       s += row('it.panel', 'Panel', '', 'select', ['<option value="">(none)</option>'].concat(pans.map(p => `<option value="${esc(p)}" ${it.panel === p ? 'selected' : ''}>${esc(dispTag(p))}</option>`)).join(''));
@@ -147,6 +149,10 @@ function renderProps() {
     if (d.fp) {
       const pl = placeOf(it.id);
       s += `<div class="pgrp"><h4>Floor plan</h4><div class="note">${pl ? 'Placed on ' + esc(pl.lv.name) + '.' : 'Not on a floor plan yet.'}</div><div class="btnrow">${pl ? `<button class="btn small" data-showfloor="${it.id}">Show on floor plan</button>` : '<button class="btn small" data-act="placeOnFloor">Place on floor plan</button>'}</div></div>`;
+    }
+    if (traceDeviceRecord) {
+      s += `<div class="pgrp"><h4>Trace photos</h4><div class="trace-photos">${(traceDeviceRecord.photos || []).map(p => `<figure><button type="button" class="trace-photo-open" data-trace="view-photo" data-asset="${esc(p.asset)}" aria-label="View ${esc(p.name || 'device photo')}"><img src="${esc(P.assets[p.asset] || '')}" alt="${esc(p.name || 'Device photo')}"></button><figcaption>${esc(p.name || 'Photo')} · ${Math.round((p.size || 0) / 1024)} KB · ${tracePhotoStatus(p)} <button type="button" class="link" data-trace="remove-photo" data-device="${esc(traceDeviceRecord.id)}" data-photo="${esc(p.id)}">Remove</button></figcaption></figure>`).join('')}</div>
+        <label class="btn small">Add photo<input type="file" accept="image/*" capture="environment" data-trace-photo="${esc(traceDeviceRecord.id)}" hidden multiple ${traceCanEdit() ? '' : 'disabled'}></label></div>`;
     }
     if (d.role !== 'term' && d.role !== 'plc' && (S().connLabels || !d.res)) {
       s += '<div class="pgrp"><h4>Connection points</h4>';

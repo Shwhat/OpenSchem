@@ -15,8 +15,10 @@
 | Deck hardware lists | Hangers, brackets, fasteners and concrete per deck |
 | Tile reports | Tile cut lists and tile orders |
 | Revision overview | Revisions and the pages changed in each |
+| Trace status report | Residential circuit, device, room, verification, feed, box, photo, floor placement, generation and GFCI-coverage state |
 
 - Project properties turn each report on or off and set the order of the reports and of the page tree sections.
+- Panel schedules and load checks show trace-circuit loads as unknown until observed loads are recorded. Voltage drop remains unknown until both load and run length are available.
 
 ## Custom reports
 
@@ -34,4 +36,5 @@
 | PDF | Vector pages with bookmarks and clickable cross-references |
 | Excel | Bill of materials, framing materials, tile layouts; Excel import updates devices by ID |
 | CSV | Bill of materials, panel schedule, terminals; parts import |
+| CSV | Trace status report |
 | DXF, SVG, PNG | Floor plan levels and pages |

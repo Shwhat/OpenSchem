@@ -2,6 +2,19 @@
 
 The installed version is shown at the top of this guide.
 
+## 1.23.0 (2026-12-08): Residential circuit tracing
+
+- Record residential panels, circuits, rooms, devices, explicit feeds, verification, shared boxes and device images.
+- Generate editable native schematic pages with continuation pages and visible unresolved wiring states.
+- Link trace records to floor plans and existing load, panel schedule, BOM and voltage-drop workflows.
+- Record observed device loads; panel schedules and voltage-drop checks show missing measurements as unknown.
+- Preserve queued trace edits through failed syncs and session reauthentication; resolve same-field and delete/edit conflicts explicitly.
+- Reject invalid topology during synchronization and show the last valid graph beside the rejected relationship.
+- Validate both positions of a two-pole breaker and keep device reordering separate from feed relationships.
+- Queue trace edits and image attachments offline, synchronize by project, and review same-field conflicts.
+- Add the Trace status report with CSV export and fictional IEC and NFPA demos.
+- Open project-check findings at their source record, including shared-box findings at a linked device.
+
 ## 1.22.0 (2026-11-17): About guide
 
 - About OpenSchem guide in the Help menu and the account menu: overview, capabilities, a page per area, technical details and these release notes. It works without a network connection.

@@ -26,7 +26,7 @@ export const tests = {
     const src = fs.readFileSync(path.join(t.root, 'ui', 'js', 'about-pages.js'), 'utf8');
     const pages = JSON.parse(src.slice(src.indexOf('['), src.lastIndexOf(']') + 1));
     t.eq(pages.map(p => p.slug), files.map(f => f.replace(/^\d+-/, '').replace(/\.md$/, '')), 'pages in order (run python3 tools/about.py)');
-    files.forEach((f, i) => { const body = fs.readFileSync(path.join(dir, f), 'utf8'); t.eq(pages[i].body === body, true, f + ' bundled (run python3 tools/about.py)'); t.ok(/^# .+/.test(body), f + ' starts with a heading'); t.ok(!body.includes('\u2014'), f + ' has no em dash'); });
+    files.forEach((f, i) => { const body = fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g, '\n'); t.eq(pages[i].body === body, true, f + ' bundled (run python3 tools/about.py)'); t.ok(/^# .+/.test(body), f + ' starts with a heading'); t.ok(!body.includes('\u2014'), f + ' has no em dash'); });
     const slugs = new Set(pages.map(p => p.slug)), links = pages.flatMap(p => [...p.body.matchAll(/\(\/about\/([a-z0-9-]+)\)/g)].map(m => m[1]));
     t.eq(links.filter(l => !slugs.has(l)), [], 'links to missing pages');
     t.eq(pages[pages.length - 1].slug, 'release-notes', 'release notes last');
