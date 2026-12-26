@@ -59,6 +59,7 @@ func assemble() string {
 		js.WriteString("\n")
 	}
 	code := strings.ReplaceAll(strings.ReplaceAll(js.String(), "</script", "<\\/script"), "<script", "<\\x73cript")
+	code = strings.Replace(code, "APP_VERSION = '"+fileVersion()+"'", "APP_VERSION = '"+version()+"'", 1)
 	page := strings.Replace(read("index.html"), "/*CSS*/", read("style.css"), 1)
 	return strings.Replace(page, "/*JS*/", code, 1)
 }
@@ -615,7 +616,18 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
+// buildVersion is the counted version (tools/version.py), set by the image build.
+var buildVersion string
+
+// version falls back to the MAJOR.MINOR.0 in the interface files in a plain build.
 func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
+	return fileVersion()
+}
+
+func fileVersion() string {
 	b, _ := assets.ReadFile("ui/js/migrate.js")
 	s := string(b)
 	if i := strings.Index(s, "APP_VERSION = '"); i >= 0 {

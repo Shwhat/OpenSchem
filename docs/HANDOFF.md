@@ -7,7 +7,7 @@ OpenSchem is my electrical schematic editor with structured device tagging (=Fun
 - Repository: https://github.com/Shwhat/OpenSchem (public; the old lowercase address still redirects). Clone it and work in it. All work goes on `main`.
 - Interface: plain HTML and JavaScript in `ui/`. The load order is in `ui/manifest.txt`, and `files.js` must stay last.
 - Tests: `npm test` runs every suite in `tests/suites/` in headless Chromium. `npm test -- name` runs one suite. Run focused tests for assigned changes; run all required checks at integration. Local builds are allowed for verification. A page error during a test fails it. The DXF tests read files in `tests/fixtures/` (made by `make_dxf.py` with ezdxf). In the cloud workspace Playwright is found at `/opt/npm-tools/node_modules/playwright` with browsers in `/opt/pw-browsers`; do not run `npx playwright install`. The full run takes about 25 minutes, so run it in the background.
-- Bump `APP_VERSION` in `ui/js/migrate.js`, `package.json` and `package-lock.json` for an authorized release. A new `APP_VERSION` resets the saved ribbon layout so new buttons always appear.
+- The build counts the last number of the version for every merge to `main` (`tools/version.py`); nobody types it. Add changes to the top section of the release notes. For a bigger step, which Devon calls, set the next `MAJOR.MINOR.0` in `package.json`, `package-lock.json` and `APP_VERSION` in `ui/js/migrate.js`, and start a new release notes section. Raise `RIBBON_LAYOUT` in `ui/js/ribbon.js` when the default ribbon changes, so the saved ribbon is reset and new buttons appear. Rule: https://github.com/Shwhat/Agents/blob/main/docs/automatic-versioning.md
 
 ### Server
 
@@ -86,7 +86,7 @@ Retired. Do not build or maintain it. The last Windows code is at commit 1f0de32
 
 ### Code map for 1.22.0 additions (About guide)
 
-- `ui/about/NN-slug.md`: the About OpenSchem guide (overview, capabilities, a page per area, technical, release notes last). `python3 tools/about.py` bundles them into `ui/js/about-pages.js` (`ABOUT_PAGES`); `00-static.mjs` fails when the bundle is out of date, a `/about/slug` link points nowhere, a page has an em dash, or the newest release note is not `APP_VERSION`.
+- `ui/about/NN-slug.md`: the About OpenSchem guide (overview, capabilities, a page per area, technical, release notes last). `python3 tools/about.py` bundles them into `ui/js/about-pages.js` (`ABOUT_PAGES`); `00-static.mjs` fails when the bundle is out of date, a `/about/slug` link points nowhere, a page has an em dash, or the newest release note is not for the MAJOR.MINOR of `APP_VERSION`.
 - `ui/js/about.js`: `aboutDlg(slug)` (page list, drop-down under 900 px, Previous and Next, version from `APP_VERSION`) and a small Markdown renderer (`mdRender`). Opened from Help > About OpenSchem, the account menu, and the address `#about` or `#about/slug`. Test: `54-about.mjs`.
 
 ## Project-specific engineering constraints
@@ -94,7 +94,7 @@ Retired. Do not build or maintain it. The last Windows code is at commit 1f0de32
 - Never mention the commercial ECAD tool OpenSchem is modeled on by name in the program, its source or its documentation (this handoff included). The banned name is listed in `tests/suites/00-static.mjs`, which enforces it.
 - Never use em dashes in any output.
 - The demo projects (Help > Open IEC demo project and Open NFPA demo project, built by `buildDemo(std)` in `ui/js/demo.js` from `demo-industrial.js` and `demo-home.js`; the NFPA demo is the IEC demo converted) must show every project feature. At integration, when a feature is added, add it to the demo and to the coverage test in `tests/suites/05-demo.mjs`, which checks both demos. Server features (accounts, sharing) are covered by `91-server.mjs` instead.
-- At integration, changes to what the app does, or the rules it follows, update the About guide (`ui/about/`): the affected pages and a new entry at the top of the release notes, then `python3 tools/about.py`. At release, raise the version (patch for fixes, minor for features). The version is shown in the guide.
+- At integration, changes to what the app does, or the rules it follows, update the About guide (`ui/about/`): the affected pages and a new entry at the top of the release notes, then `python3 tools/about.py`. The build counts the version. The version is shown in the guide.
 - Use the assigned task record. At integration, update the README feature list and keep the keyboard shortcut list (`shortcuts()` in `ui/js/dialogs.js`) current.
 - We are in full development and there are no old projects or saved settings to protect. Do not write upgrade conversions (migrations) for old project files or old settings. Change the saved data layout freely. Note: in 1.13.0 a step 3 -> 4 was added to `ui/js/migrate.js` (FORMAT_VERSION 4) against this rule; it can stay or be removed, but add no new steps.
 

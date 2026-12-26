@@ -88,18 +88,18 @@ export const tests = {
     await t.open();
     t.eq(await t.eval(() => [...document.querySelectorAll('.rtab')].map(x => x.textContent)), ['Home', 'Insert', 'Pneumatics', 'View', 'Project', 'X']);
   },
-  'a new program version resets the saved ribbon so new buttons show up': async t => {
+  'a new default ribbon resets the saved ribbon so new buttons show up; other updates keep it': async t => {
     await t.open();
     await t.eval(() => customizeRibbon());
     await t.page.click('[data-czb="t:add"]'); await t.page.click('[data-czb="g:add"]');
     await t.page.fill('#czq', 'renumber'); await t.page.click('[data-czadd="renumberDlg"]');
     await t.confirm();
     await t.open();
-    t.ok((await t.eval(() => [...document.querySelectorAll('.rtab')].map(x => x.textContent))).includes('X'), 'same version keeps the saved ribbon');
-    await t.eval(() => { PREFS.appVersion = '1.0.0'; savePrefs(); });
+    t.ok((await t.eval(() => [...document.querySelectorAll('.rtab')].map(x => x.textContent))).includes('X'), 'an unchanged default keeps the saved ribbon');
+    await t.eval(() => { PREFS.ribbonLayout = 0; savePrefs(); });
     await t.open();
     t.eq(await t.eval(() => [...document.querySelectorAll('.rtab')].map(x => x.textContent)), ['Home', 'Insert', 'Pneumatics', 'View', 'Project']);
-    t.eq(await t.eval(() => [PREFS.ribbon, PREFS.appVersion === APP_VERSION]), [null, true]);
+    t.eq(await t.eval(() => [PREFS.ribbon, PREFS.ribbonLayout === RIBBON_LAYOUT]), [null, true]);
     t.ok(await t.eval(() => DEFAULT_RIBBON.find(x => x.id === 'fmodify').groups.some(g => g.items.includes('alignToGrid'))), 'Align to grid is on the Modify tab');
   },
   'macros: save a selection and insert it with new tags': async t => {

@@ -1,6 +1,11 @@
 # Release notes
 
-The installed version is shown at the top of this guide.
+The installed version is shown at the top of this guide. Its last number goes up with every update, so 1.24.12 is the twelfth update after 1.24.0. The first two numbers go up for a bigger step, and each one has a section here.
+
+## 1.24 (2026-12-26): A version for every update
+
+- Every update has its own version number, also as a tag of the published image.
+- Updates keep a customized ribbon. It is reset only when the default ribbon has changed, so new buttons appear.
 
 ## 1.23.1 (2026-12-09): Trace form synchronization fix
 

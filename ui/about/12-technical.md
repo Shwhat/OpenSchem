@@ -13,7 +13,7 @@
 ## Updates
 
 - A new version is installed by pulling the new image and restarting the container.
-- A new version resets the saved ribbon layout so new buttons appear.
+- An update that changes the default ribbon resets the saved ribbon layout so new buttons appear.
 - The version is shown at the top of this guide.
 
 ## Third-party components

@@ -397,10 +397,11 @@ function customizeRibbon() {
 }
 
 // ---------- preferences (prefs.json, kept per user on the server) ----------
+const RIBBON_LAYOUT = 1; // raise when DEFAULT_RIBBON changes
 async function loadPrefs() {
   try { const t = await host.readData('prefs.json'); if (t) Object.assign(PREFS, JSON.parse(t)); } catch (e) {}
-  // a new program version starts from the default ribbon, so new buttons always show up
-  if (PREFS.appVersion !== APP_VERSION) { PREFS.ribbon = null; PREFS.appVersion = APP_VERSION; savePrefs(); }
+  // a new default ribbon replaces the saved one, so new buttons always show up; other updates keep it
+  if (PREFS.ribbonLayout !== RIBBON_LAYOUT) { PREFS.ribbon = null; PREFS.ribbonLayout = RIBBON_LAYOUT; savePrefs(); }
 }
 function savePrefs() { host.writeData('prefs.json', JSON.stringify(PREFS)); }
 function toggleSnap() { PREFS.snap = !PREFS.snap; savePrefs(); renderToolbar(); renderStatus(); flash('Snap to grid ' + (PREFS.snap ? 'on' : 'off')); }

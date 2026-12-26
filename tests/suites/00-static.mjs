@@ -31,7 +31,7 @@ export const tests = {
     t.eq(links.filter(l => !slugs.has(l)), [], 'links to missing pages');
     t.eq(pages[pages.length - 1].slug, 'release-notes', 'release notes last');
     const ver = fs.readFileSync(path.join(t.root, 'ui', 'js', 'migrate.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
-    t.eq(pages[pages.length - 1].body.match(/^## (\S+) /m)[1], ver, 'newest release note');
+    t.eq(pages[pages.length - 1].body.match(/^## (\S+) /m)[1] + '.0', ver, 'newest release note');
   },
   'manifest lists every script exactly once': async t => {
     const m = fs.readFileSync(path.join(t.root, 'ui', 'manifest.txt'), 'utf8').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
