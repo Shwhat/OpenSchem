@@ -4,12 +4,14 @@
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
+# The counted version: --build-arg VERSION=$(python3 tools/version.py). Without it the app shows MAJOR.MINOR.0.
+ARG VERSION=
 WORKDIR /src
 COPY go.mod ./
 COPY *.go ./
 COPY ui ./ui
 COPY web ./web
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w" -o /out/openschem . \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.buildVersion=$VERSION" -o /out/openschem . \
  && mkdir -p /out/data
 
 # The server is one static binary, so the image holds nothing else.

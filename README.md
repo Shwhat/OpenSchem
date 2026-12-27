@@ -163,7 +163,7 @@ volumes:
   openschem-data:
 ```
 
-Then open `http://<server>:8080` and create an account. Update with `docker compose pull && docker compose up -d`. Each release is also tagged with its version number (for example `ghcr.io/shwhat/openschem:1.14.0`).
+Then open `http://<server>:8080` and create an account. Update with `docker compose pull && docker compose up -d`. Every update is also tagged with its own version number (for example `ghcr.io/shwhat/openschem:1.24.3`).
 
 To build the image yourself from a clone of this branch instead: `docker compose up -d --build`.
 
