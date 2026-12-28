@@ -2,6 +2,7 @@
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
+import re
 import shutil
 import unittest
 
@@ -54,6 +55,24 @@ class VersionTests(unittest.TestCase):
         self.assertIn("fetch-depth: 0", self.version(self.folder / "shallow").stderr)
         self.set_version("1.2.4")
         self.assertIn("MAJOR.MINOR.0", self.version().stderr)
+
+    def test_every_merge_has_its_own_release_notes_section(self):
+        notes = self.repo / "ui/about/13-release-notes.md"
+        notes.parent.mkdir(parents=True)
+        add = lambda title: notes.write_text(notes.read_text().replace("\n## ", f"\n## {title}\n\n- New.\n\n## ", 1))
+        shutil.copy(Path(__file__).with_name("release_notes.py"), self.repo / "tools")
+        notes.write_text("# Release notes\n\n## 1.2.0 (2026-01-01): Start\n\n- First.\n")
+        self.set_version("1.2.0", "notes")
+        self.merge(lambda: (add("Search (faster)"), self.git("add", "-A")))
+        self.merge()
+        self.merge(lambda: (add("Bigger step"), self.set_version("1.3.0")))
+        add("Not merged")
+        run(["python3", "tools/release_notes.py"], cwd=self.repo, check=True)
+        result = notes.read_text()
+        headings = [re.sub(r"\(20\d\d-\d\d-\d\d\)", "(date)", line[3:]) for line in result.splitlines() if line.startswith("## ")]
+        self.assertEqual(headings, ["Not merged", "1.3.0 (date): Bigger step", "1.2.3 (date)", "1.2.2 (date): Search (faster)",
+                                    "1.2.1 (date)", "1.2.0 (date): Start"])
+        self.assertEqual(result.count("- New."), 3)
 
 
 if __name__ == "__main__":

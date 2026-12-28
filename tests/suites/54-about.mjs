@@ -11,7 +11,7 @@ export const tests = {
     await t.page.click('.abpager a:last-child');
     t.eq(await t.eval(() => $('.abpage h1').textContent), 'Tile layouts');
     await t.page.click('.abtoc a[data-about="release-notes"]');
-    t.ok(await t.eval(() => $('.abpage h2').textContent.startsWith(APP_VERSION.split('.').slice(0, 2).join('.') + ' ')), 'newest release note first');
+    t.ok(await t.eval(() => [...$('.abpage').querySelectorAll('h2')].some(h => h.textContent.startsWith(APP_VERSION + ' '))), 'release notes for this version');
     await t.page.click('#dlgbtns .primary');
     await t.open('#about/technical'); await t.page.waitForFunction(() => $('#dlg').open && $('.abpage h1'));
     t.ok(await t.eval(() => $('#dlg').open && $('.abpage h1').textContent === 'Technical'), 'opens from the address');
