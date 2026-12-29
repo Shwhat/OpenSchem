@@ -1,5 +1,14 @@
 # Release notes
 
+## Cabinets
+
+- Cabinet pages for base and wall cabinets: enter a wall length and depth, or start from a wall on a floor plan or a framed wall, and the wall is filled with cabinets.
+- Every size can be changed: type a width, depth or height, or drag the line between two cabinets. The other cabinets share the rest of the wall.
+- Drawers, doors, sink cabinets, open shelves and spaces for appliances, with a face frame or frameless and with slab or shaker doors.
+- Build plans for each cabinet with numbered pieces, front and side views and building steps.
+- Cut list, sheet cutting layouts, and a materials list with sheets, boards, hinges, slides and screws. Excel export.
+- The ribbon has new cabinet buttons. A customized ribbon is reset once so they appear.
+
 ## Release notes for every update
 
 - Every update has its own section here, up to the version you are using.

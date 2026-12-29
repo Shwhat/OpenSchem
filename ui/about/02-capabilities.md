@@ -49,9 +49,15 @@ This page lists what OpenSchem does in the current version, followed by what is 
 - Floors and walls from floor plan rooms and walls, framing walls or typed outlines, kept linked.
 - Six patterns, start point, balanced cuts, smallest cut, tile cut list and tile order.
 
+### Cabinets
+
+- Base and wall cabinets on a typed wall, a floor plan wall or a framing wall, with every size adjustable.
+- Face frame or frameless boxes, slab or shaker doors, drawers, sink cabinets, open shelves and appliance spaces.
+- Build plans, cut list, sheet cutting layouts and a materials list.
+
 ### Reports and output
 
-- Cover sheet, table of contents, panel schedules, bill of materials, terminal diagrams, connection list, cables, tubing list, door and window schedule, revision overview and the framing, deck and tile reports.
+- Cover sheet, table of contents, panel schedules, bill of materials, terminal diagrams, connection list, cables, tubing list, door and window schedule, revision overview and the framing, deck, tile and cabinet reports.
 - Custom reports, PDF export with bookmarks and links, Excel and CSV export, Excel import.
 
 ### Server

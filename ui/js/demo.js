@@ -5,7 +5,8 @@
 // library, a single-line page, pneumatic pages with tubes and the tubing list, and framing: a garden shed, a wood store
 // with a single-slope panel roof, a framed partition wall and a tool shed, with spliced plates, rims, ridge boards and
 // rafter ties (lapped and with a scab), their lumber lists and building views, four decks, and tile layouts (bath and kitchen floors,
-// a backsplash, a shower wall, a patio, a hexagon laundry floor and a shed wall). The NFPA demo is the IEC demo converted
+// a backsplash, a shower wall, a patio, a hexagon laundry floor and a shed wall), and cabinets
+// for the kitchen, the garage and the shed. The NFPA demo is the IEC demo converted
 // to NFPA symbols and device letters.
 // Residential tracing also includes a branched, paginated circuit, an explicitly unknown feed,
 // a box shared across circuits and a sample device image. Keep it covered in 05-demo.mjs.
@@ -206,6 +207,17 @@ function buildDemo(std = 'IEC') {
   TL('Laundry floor', 'floor', { kind: 'room', level: lv.id, room: room('Laundry') }, { w: 8 * IN_MM, pattern: 'hex', minCut: 2 * IN_MM });
   TL('Patio', 'floor', { kind: 'typed', pts: [[0, 0], [16 * 12 * IN_MM, 0], [16 * 12 * IN_MM, 8 * 12 * IN_MM], [8 * 12 * IN_MM, 8 * 12 * IN_MM], [8 * 12 * IN_MM, 14 * 12 * IN_MM], [0, 14 * 12 * IN_MM]] }, { w: 8 * IN_MM, pattern: 'versailles', joint: 3 / 8 * IN_MM, thick: IN_MM, perBox: 6, waste: 12 });
   TL('Shed workbench wall', 'wall', { kind: 'fwall', bld: shed.id, wall: 'back', face: 'in' }, { w: 8 * IN_MM, h: 4 * IN_MM, pattern: 'basket', start: 'point', pt: [30 * IN_MM, 40 * IN_MM], balance: false, on: 'tile' }).z0 = 34 * IN_MM;
+  // ---- cabinets: the kitchen wall with its window, a frameless garage wall typed in, and wall cabinets inside the shed ----
+  const CB = (name, src, set, fill) => { const C = newCabinets(name, { src }); set(C); if (C.base.on) C.base.units = cabFillRow(C, 'base'); if (C.wall.on) C.wall.units = cabFillRow(C, 'wall'); if (fill) fill(C); p.cabinets.push(C); syncCabPages(C); };
+  p.cabinets = []; const kr = cabWallRooms(lv, top).find(r => r.name === 'Kitchen');
+  CB('Kitchen cabinets', { kind: 'wall', level: lv.id, wall: top.id, side: kr.side, at: kr.at }, C => { C.front.style = 'shaker'; }, C => {
+    C.base.units = [cabU('base', 'drawers', 24 * IN_MM), cabU('base', 'door'), cabU('base', 'sink', 36 * IN_MM), cabU('base', 'gap', 24 * IN_MM, { label: 'Dishwasher' }), cabU('base', 'door'), cabU('base', 'range', 30 * IN_MM, { label: 'Range' }), cabU('base', 'drawers', null, { drawers: 4 })];
+  });
+  CB('Garage cabinets', null, C => { C.len = FT(12); C.box.build = 'frameless'; C.box.t = 23 / 32 * IN_MM; C.fillR = 0; }, C => {
+    C.base.units = [cabU('base', 'doors', null, { shelves: 2 }), cabU('base', 'open', 30 * IN_MM), cabU('base', 'drawers', 18 * IN_MM, { drawers: 5 }), cabU('base', 'door'), cabU('base', 'doors', null, { d: 18 * IN_MM })];
+    C.wall.units[0].h = 18 * IN_MM; C.wall.units[1].type = 'open';
+  });
+  CB('Shed cabinets', { kind: 'fwall', bld: shed.id, wall: 'back' }, C => { C.base.on = false; C.wall.z = 48 * IN_MM; C.wall.h = 24 * IN_MM; });
   demoTrace(p);
   sortPages();
   return p;

@@ -18,7 +18,7 @@ function redo() {
   if (traceBefore && typeof traceGenerationStateRestored === 'function') traceGenerationStateRestored(traceBefore, P.trace);
   afterLoadState(); markDirty(); render(); flash('Redo');
 }
-function afterLoadState() { if (!P.pages.find(p => p.id === curId)) curId = P.pages[0].id; for (const id of [...sel]) if (!findItem(id)) sel.delete(id); }
+function afterLoadState() { if (!P.pages.find(p => p.id === curId)) curId = P.pages[0].id; const C = cabOf(page()); for (const id of [...sel]) if (!findItem(id) && !(C && cabFind(C, id))) sel.delete(id); }
 
 let flashT;
 function flash(m) { $('#st-msg').textContent = m; clearTimeout(flashT); flashT = setTimeout(() => $('#st-msg').textContent = '', 2600); }

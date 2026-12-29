@@ -89,6 +89,16 @@ Retired. Do not build or maintain it. The last Windows code is at commit 1f0de32
 - `ui/about/NN-slug.md`: the About OpenSchem guide (overview, capabilities, a page per area, technical, release notes last). `python3 tools/about.py` bundles them into `ui/js/about-pages.js` (`ABOUT_PAGES`); `00-static.mjs` fails when the bundle is out of date, a `/about/slug` link points nowhere, a page has an em dash, or a release notes section without a number is below one with a number.
 - `ui/js/about.js`: `aboutDlg(slug)` (page list, drop-down under 900 px, Previous and Next, version from `APP_VERSION`) and a small Markdown renderer (`mdRender`). Opened from Help > About OpenSchem, the account menu, and the address `#about` or `#about/slug`. Test: `54-about.mjs`.
 
+### Code map for cabinets
+
+- `ui/js/cabinets.js`: runs of cabinets in `P.cabinets` (`newCabinets(name, set)`, one page each of kind `cab` with `pg.cab`, `syncCabPages`). `src` is null (typed `len` and `ceil`), `{ kind: 'wall', level, wall, side, at }` or `{ kind: 'fwall', bld, wall }`; `cabGeom()` reads the live wall and keeps the last one in `C.last`. `cabWallSpan()` measures a floor plan wall face to face around the point `at`. Units (`cabU(row, type, w, set)`) with `w: null` share what is left of the wall. `cabFillRow()` fills a row around doors and windows.
+- `cabBuild(C, row, u, W)` makes one cabinet: `parts` (name, material, length with the grain, width, thickness, quantity), `solids` (real positions `[x0, y0, z0, x1, y1, z1]` with an explode offset `ex`), `fronts` and `sec` (front sections, drawer boxes). Drawings and lists both come from it. Construction: sides full height with a toe kick notch, bottom and stretchers between the sides, back over the back edges, the face frame flush with the outside; the depth is the box with its frame and back, without doors.
+- `cabLayout(C)` (cached in `CABCACHE`) places both rows and collects `errs`, `warns`, `cuts`, `sheets` and `boards`. `cabPackSheets()` is a guillotine packer that tries several orders; only `thin` and `drawer` pieces may turn across the grain. `cabMaterials()`, `cabGroups()` (equal cabinets share a build plan), `cabErrors()` for the project check.
+- `ui/js/cabinets-draw.js`: `cabPageSVG()`, report kinds `cabplan` and `cabsheets` (drawn, `rp.view`), `cabcut` and `cabmat` (tables), `cabSteps()` (building steps), `cabExportXlsx()`.
+- `ui/js/cabinets-ui.js` (after `menus.js`): commands, the contextual Cabinets tab (`ctx: 'cab'`), dialogs, Properties (scopes `cb` for the run, `cbu` for the selected cabinet), dragging (`cabdrag`).
+- Demo: kitchen (floor plan wall, face frame, shaker), garage (typed, frameless, slab), shed (framing wall, wall cabinets only). Tests: `56-cabinets.mjs`, coverage in `05-demo.mjs`.
+- Not covered: corner cabinets, tall cabinets and cabinets on more than one wall of a run.
+
 ## Project-specific engineering constraints
 
 - Never mention the commercial ECAD tool OpenSchem is modeled on by name in the program, its source or its documentation (this handoff included). The banned name is listed in `tests/suites/00-static.mjs`, which enforces it.

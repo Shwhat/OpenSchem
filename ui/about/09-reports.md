@@ -14,6 +14,7 @@
 | Framing reports | Lumber lists, cut lists, cutting plans and building views |
 | Deck hardware lists | Hangers, brackets, fasteners and concrete per deck |
 | Tile reports | Tile cut lists and tile orders |
+| Cabinet reports | Build plans, cut lists, sheet cutting layouts and materials |
 | Revision overview | Revisions and the pages changed in each |
 | Trace status report | Residential circuit, device, room, verification, feed, box, photo, floor placement, generation and GFCI-coverage state |
 
@@ -34,7 +35,7 @@
 | Format | Use |
 |---|---|
 | PDF | Vector pages with bookmarks and clickable cross-references |
-| Excel | Bill of materials, framing materials, tile layouts; Excel import updates devices by ID |
+| Excel | Bill of materials, framing materials, tile layouts, cabinets; Excel import updates devices by ID |
 | CSV | Bill of materials, panel schedule, terminals; parts import |
 | CSV | Trace status report |
 | DXF, SVG, PNG | Floor plan levels and pages |

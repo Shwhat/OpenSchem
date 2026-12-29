@@ -273,6 +273,7 @@ function buildExtraReports(reps) {
   buildFramingReports(reps);
   buildBuildingViewReports(reps);
   buildTileReports(reps);
+  buildCabReports(reps);
   buildDeckReports(reps);
   // connection list
   const cr = connectionRows();
