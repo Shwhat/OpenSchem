@@ -1,5 +1,13 @@
 # Release notes
 
+## Bookcases and freestanding cabinets
+
+- New page has Bookcase and Freestanding cabinet: enter the width, height and depth, and choose open shelves, open shelves over doors, doors, a drawer over doors, or drawers.
+- Wide pieces are divided into sections. Each section has its own width, layout and shelves, and the line between two sections can be dragged.
+- Choose a toe kick, a flush base, legs or no base, and a top between or over the sides.
+- Build plans, cut list, sheet cutting layouts and materials, also for several of the same piece.
+- The ribbon has new cabinet buttons. A customized ribbon is reset once so they appear.
+
 ## Cabinets
 
 - Cabinet pages for base and wall cabinets: enter a wall length and depth, or start from a wall on a floor plan or a framed wall, and the wall is filled with cabinets.

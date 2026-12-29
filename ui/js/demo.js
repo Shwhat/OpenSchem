@@ -218,6 +218,12 @@ function buildDemo(std = 'IEC') {
     C.wall.units[0].h = 18 * IN_MM; C.wall.units[1].type = 'open';
   });
   CB('Shed cabinets', { kind: 'fwall', bld: shed.id, wall: 'back' }, C => { C.base.on = false; C.wall.z = 48 * IN_MM; C.wall.h = 24 * IN_MM; });
+  // ---- freestanding: a wide bookcase with lower doors, a sideboard on legs, a pair of nightstands and a small shelf ----
+  const FP = (name, kind, o, set) => { const C = newFreePiece(name, kind, o); set(C); p.cabinets.push(C); syncCabPages(C); };
+  FP('Living room bookcase', 'bookcase', { w: 84 * IN_MM, h: 84 * IN_MM, d: 13 * IN_MM, units: [cabU('free', 'lower'), cabU('free', 'open', 32 * IN_MM), cabU('free', 'lower')] }, C => { C.front.style = 'shaker'; });
+  FP('Sideboard', 'cabinet', { w: 60 * IN_MM, base: 'legs', kickH: 6 * IN_MM, units: [cabU('free', 'doors'), cabU('free', 'drawers', 18 * IN_MM), cabU('free', 'door')] }, C => { C.box.build = 'frameless'; });
+  FP('Nightstand', 'cabinet', { w: 20 * IN_MM, h: 24 * IN_MM, d: 16 * IN_MM, qty: 2, units: [cabU('free', 'door')] }, () => {});
+  FP('Closet shelf', 'bookcase', { w: 30 * IN_MM, h: 60 * IN_MM, base: 'none', units: [cabU('free', 'open')] }, C => { C.box.build = 'frameless'; });
   demoTrace(p);
   sortPages();
   return p;
