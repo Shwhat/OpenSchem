@@ -52,6 +52,7 @@ This page lists what OpenSchem does in the current version, followed by what is 
 ### Cabinets
 
 - Base and wall cabinets on a typed wall, a floor plan wall or a framing wall, with every size adjustable.
+- Freestanding bookcases and cabinets in one or more sections, with a toe kick, flush base or legs.
 - Face frame or frameless boxes, slab or shaker doors, drawers, sink cabinets, open shelves and appliance spaces.
 - Build plans, cut list, sheet cutting layouts and a materials list.
 

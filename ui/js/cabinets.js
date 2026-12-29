@@ -6,6 +6,8 @@
 // last keeps the last wall found, so a run whose wall is deleted keeps working. All lengths are real mm.
 // A unit is { id, type, w, d, h, doors, drawers, shelves, label }. w null: the cabinet shares what is left of the wall
 // with the others that have no width of their own. d and h (wall cabinets, tops lined up) null: the size of the row.
+// A freestanding piece (bookcase, cabinet) is the same record with free: { w, h, d, base, kickH, kickD, top, over, lowH, qty, units }.
+// Its units are the sections side by side in one box, with dividers between them; their w is the clear inside width.
 // Coordinates of one cabinet: x from its left side, y from the front of the box to the wall, z up from its bottom.
 const isCab = pg => pg && pg.kind === 'cab';
 const cabOf = pg => pg && (P.cabinets || []).find(c => c.id === pg.cab);
@@ -13,9 +15,11 @@ const cmet = () => unitsOf() === 'metric';
 const CAB_TYPES = {
   base: [['door', 'Drawer over doors'], ['doors', 'Doors'], ['drawers', 'Drawers'], ['sink', 'Sink (no drawer)'], ['open', 'Open shelves'], ['gap', 'Appliance under the counter'], ['range', 'Open space (range, refrigerator)']],
   wall: [['doors', 'Doors'], ['open', 'Open shelves'], ['gap', 'Open space (hood, window)']],
+  free: [['open', 'Open shelves'], ['lower', 'Open shelves over doors'], ['doors', 'Doors'], ['door', 'Drawer over doors'], ['drawers', 'Drawers']],
 };
 const cabTypeName = (row, t) => (CAB_TYPES[row].find(x => x[0] === t) || ['', t])[1];
 const cabGap = u => u.type === 'gap' || u.type === 'range';
+const cabRows = C => C.free ? ['free'] : ['base', 'wall'];
 const CABCACHE = new Map();
 // cut sizes stay on the ruler: 1/16 inch or 1 mm, rounded down so parts never come out too long
 const cabFl = v => { const s = cmet() ? 1 : IN_MM / 16; return Math.floor(v / s + 1e-6) * s; };
@@ -31,6 +35,17 @@ function newCabinets(name, o = {}) {
     sheet: { l: v(2440, 96), w: v(1220, 48), kerf: v(3, 0.125), board: v(2400, 96) } };
   return Object.assign(C, o);
 }
+// a freestanding piece: kind 'bookcase' or 'cabinet'
+function newFreePiece(name, kind, o = {}) {
+  const m = cmet(), v = (mm, i) => m ? mm : i * IN_MM, bk = kind === 'bookcase', C = newCabinets(name);
+  C.base.on = C.wall.on = C.top.on = false;
+  C.free = Object.assign({ w: v(900, 36), h: bk ? v(1800, 72) : v(900, 36), d: bk ? v(300, 12) : v(450, 18), base: bk ? 'flush' : 'kick', kickH: v(80, 3), kickD: v(50, 2), top: bk ? 'flat' : 'over', over: v(25, 1), lowH: v(600, 24), qty: 1, units: [] }, o);
+  if (!C.free.units.length) C.free.units = cabFreeFill(C, bk ? 'open' : 'doors');
+  return C;
+}
+// equal sections, narrow enough that loaded shelves stay straight
+const cabShelfMax = () => cmet() ? 860 : 34.5 * IN_MM;
+const cabFreeFill = (C, type) => Array.from({ length: Math.max(1, Math.ceil((C.free.w - C.box.t) / (cabShelfMax() + C.box.t) - 1e-6)) }, () => cabU('free', type));
 function syncCabPages(C) {
   let pg = P.pages.find(p => isCab(p) && p.cab === C.id);
   if (!pg) { pg = { id: uid(), kind: 'cab', cab: C.id, num: '1', desc: 'Cabinets', fn: '', loc: '', items: [], wires: [], cables: [], gfx: [] }; P.pages.push(pg); }
@@ -64,6 +79,7 @@ function cabWallRooms(lv, w) {
   return out;
 }
 function cabSourceGeom(C) {
+  if (C.free) return { len: C.free.w, H: C.free.h, holes: [] };
   const s = C.src; if (!s) return { len: C.len, H: C.ceil, holes: [] };
   const g = tileSourceGeom({ src: s.kind === 'fwall' ? Object.assign({ face: 'in' }, s) : s }); if (!g || !g.len) return null;
   let x0 = 0, x1 = g.len;
@@ -109,6 +125,62 @@ function cabMatName(C, m) {
 // thicknesses keep their fraction (23/32") whatever the project rounds to
 function cabThick(v) { if (cmet()) return +v.toFixed(1) + ' mm'; const n = Math.round(v / IN_MM * 64), g = gcd(n, 64); return n % 64 ? (n > 64 ? Math.floor(n / 64) + ' ' : '') + (n % 64) / g + '/' + 64 / g + '"' : n / 64 + '"'; }
 const cabSlides = () => cmet() ? [250, 300, 350, 400, 450, 500, 550, 600] : [10, 12, 14, 16, 18, 20, 22, 24].map(v => v * IN_MM);
+// shelves asked for, or the usual number
+const cabShelfCount = (n, def) => n == null || n === '' ? def : Math.max(0, Math.min(12, Math.round(+n) || 0));
+// one front section and what is behind it: a false front, a drawer with its box, open shelves, or doors with shelves.
+// s: { kind, front fx0 fx1 fz0 fz1, opening ox0 ox1 oz0 oz1, inside cz0 cz1, shelves }; E: { inside ix0 ix1, yb, part, sol, fex, e }
+function cabSection(C, B, u, s, E) {
+  const m = cmet(), V = (mm, i) => m ? mm : i * IN_MM, { part, sol, fex, e, yb } = E, { W, T, ff, bd } = B, BK = C.box.back, FT = C.front.t, g = C.front.gap, inW = E.ix1 - E.ix0;
+  const slab = (name, fz0, fz1, fx0, fx1, note) => { const no = part(name, 'front', fx1 - fx0, cabFl(fz1 - fz0), FT, 1, note); B.fronts.push({ kind: 'drawer', u: E.u, x0: fx0, x1: fx1, z0: fz0, z1: fz1 }); sol([fx0, -FT, fz0, fx1, 0, fz1], CCOL.front, fex, no, { front: true }); B.band += 2 * (fx1 - fx0 + fz1 - fz0); };
+  const fh = s.fz1 - s.fz0;
+  if (s.oz1 - s.oz0 < V(40, 1.5)) { (E.err || (t => B.errs.push(t)))('has fronts that do not fit its height'); return false; }
+  if (s.kind === 'false') { slab('False front', s.fz0, s.fz1, s.fx0, s.fx1, 'fixed, over the sink'); return true; }
+  if (s.kind === 'drawer') {
+    const st = C.box.drawer, step = V(5, 0.25), bh = Math.min(V(250, 10), Math.floor((s.oz1 - s.oz0 - V(25, 1)) / step + 1e-6) * step), bw = s.ox1 - s.ox0 - V(26, 1), maxL = yb - T, SL = cabSlides().filter(v => v <= maxL + 0.01).pop();
+    slab('Drawer front', s.fz0, s.fz1, s.fx0, s.fx1); B.handles += s.fx1 - s.fx0 > V(760, 30) ? 2 : 1;
+    if (!SL || bh < V(50, 2) || bw < V(100, 4)) { (E.err || (t => B.errs.push(t)))('is too small for its drawers'); return false; }
+    const gr = V(6, 0.25), z = s.oz0 + V(12, 0.5), x0 = (s.ox0 + s.ox1 - bw) / 2;
+    B.slides.push(SL);
+    const a = part('Drawer side', 'drawer', SL, bh, st, 2, `groove ${fmtCut(gr)} deep for the bottom`), b = part('Drawer front and back', 'drawer', bw - 2 * st, bh, st, 2, 'between the drawer sides, same groove');
+    part('Drawer bottom', 'thin', cabFl(bw - 2 * st + 2 * gr - V(1, 1 / 16)), cabFl(SL - 2 * st + 2 * gr - V(1, 1 / 16)), BK, 1, 'in the grooves');
+    s.box = { w: bw, h: bh, l: SL, z };
+    const X = [0, -e * 0.85 - SL, 0]; sol([x0, 0, z, x0 + st, SL, z + bh], CCOL.drawer, X, a, { drawer: true }); sol([x0 + bw - st, 0, z, x0 + bw, SL, z + bh], CCOL.drawer, X, a, { drawer: true });
+    sol([x0 + st, 0, z, x0 + bw - st, st, z + bh], CCOL.drawer, X, b, { drawer: true }); sol([x0 + st, SL - st, z, x0 + bw - st, SL, z + bh], CCOL.drawer, X, b, { drawer: true });
+    return true;
+  }
+  // shelves behind doors or in an open cabinet
+  const ns = s.shelves, zs = []; let n;
+  if (ns) {
+    // a tall open section keeps its sides straight with one fixed shelf near the middle
+    const c = V(3, 0.125), sd = cabFl(bd - V(6, 0.25)), fix = E.fixed && s.cz1 - s.cz0 > V(1200, 48) ? Math.round((ns + 1) / 2) : 0;
+    if (ns - (fix ? 1 : 0)) { n = part('Shelf', 'box', cabFl(inW - c), sd, T, ns - (fix ? 1 : 0), 'adjustable'); B.shelves = (B.shelves || 0) + ns - (fix ? 1 : 0); }
+    const nf = fix ? part('Fixed shelf', 'box', cabFl(inW), cabFl(bd), T, 1, 'glued and screwed') : 0; B.band += ns * inW;
+    for (let i = 1; i <= ns; i++) {
+      const z = s.cz0 + (s.cz1 - s.cz0 - ns * T) * i / (ns + 1) + (i - 1) * T; zs.push(z);
+      if (i === fix) sol([E.ix0, ff, z, E.ix1, yb, z + T], CCOL.panel, [0, 0, 0], nf); else sol([E.ix0 + c / 2, ff + V(6, 0.25), z, E.ix1 - c / 2, yb, z + T], CCOL.shelf, [0, 0, 0], n);
+    }
+  }
+  if (s.kind === 'open') { B.fronts.push({ kind: 'open', u: E.u, sh: zs, x0: s.ox0, x1: s.ox1, z0: s.oz0, z1: s.oz1 }); return true; }
+  const cnt = [1, 2].includes(+u.doors) ? +u.doors : (E.w || W) > V(600, 24) + 1 ? 2 : 1, dw = cabFl((s.fx1 - s.fx0 - g * (cnt - 1)) / cnt), R = C.front.rail;
+  const shaker = C.front.style === 'shaker' && dw > 2 * R + V(50, 2) && fh > 2 * R + V(50, 2), nh = fh <= V(1000, 40) ? 2 : fh <= V(1500, 60) ? 3 : 4, dh = cabFl(fh);
+  let no;
+  if (shaker) {
+    const gr = V(10, 0.375), ex = 2 * gr - V(3, 0.125);
+    no = part('Door stile', 'solid', dh, R, FT, 2 * cnt, `groove ${fmtCut(gr)} deep, ${cabThick(BK)} wide, for the panel`);
+    part('Door rail', 'solid', dw - 2 * R + 2 * gr, R, FT, 2 * cnt, `${fmtCut(gr)} tongue on each end`);
+    part('Door panel', 'thin', cabFl(dh - 2 * R + ex), cabFl(dw - 2 * R + ex), BK, cnt, 'loose in the grooves');
+  } else { no = part('Door', 'front', dh, dw, FT, cnt); B.band += cnt * 2 * (dh + dw); }
+  B.doors += cnt; B.handles += cnt; B.hinges += cnt * nh; if (!ff) B.half = (B.half || 0) + nh * ((E.divL ? 1 : 0) + (cnt === 2 && E.divR ? 1 : 0)); B.doorW = dw;
+  for (let i = 0; i < cnt; i++) { const x = s.fx0 + i * (dw + g); B.fronts.push({ kind: 'door', u: E.u, x0: x, x1: x + dw, z0: s.fz0, z1: s.fz1, hinge: cnt === 2 ? (i ? 'r' : 'l') : 'l', shaker: shaker ? R : 0 }); sol([x, -FT, s.fz0, x + dw, 0, s.fz1], CCOL.front, fex, no, { front: true }); }
+  if (dw > V(600, 24)) E.warn ? E.warn('has doors wider than ' + fmtCut(V(600, 24)) + '; two doors hang better') : B.warns.push('has doors wider than ' + fmtCut(V(600, 24)) + '; two doors hang better');
+  return true;
+}
+function cabMergeParts(B) {
+  // equal parts are one line
+  const merged = [], map = {};
+  B.parts.forEach((p, i) => { const q = merged.findIndex(x => x.name === p.name && x.mat === p.mat && Math.abs(x.l - p.l) < 0.3 && Math.abs(x.w - p.w) < 0.3 && x.note === p.note); if (q >= 0) { merged[q].qty += p.qty; map[i + 1] = q + 1; } else { merged.push(p); map[i + 1] = merged.length; } });
+  B.parts = merged; B.solids.forEach(s => { s.no = map[s.no]; });
+}
 function cabBuild(C, row, u, W) {
   const m = cmet(), V = (mm, i) => m ? mm : i * IN_MM, base = row === 'base', D = u.d || C[row].d, H = base ? C.base.h : u.h || C.wall.h;
   const T = C.box.t, BK = C.box.back, ff = C.box.build === 'frame' ? C.box.frameT : 0, fw = C.box.frameW, FT = C.front.t, g = C.front.gap, ov = C.front.over;
@@ -156,56 +228,108 @@ function cabBuild(C, row, u, W) {
   }
   B.sec = sec;
   const fex = [0, -e * (kinds.includes('drawer') ? 1.15 : 1.5) - (kinds.includes('drawer') ? cabSlides().filter(v => v <= yb - T + 0.01).pop() || 0 : 0), 0];
-  const slab = (name, fz0, fz1, fx0, fx1, note) => { const no = part(name, 'front', fx1 - fx0, cabFl(fz1 - fz0), FT, 1, note); B.fronts.push({ kind: 'drawer', x0: fx0, x1: fx1, z0: fz0, z1: fz1 }); sol([fx0, -FT, fz0, fx1, 0, fz1], CCOL.front, fex, no, { front: true }); B.band += 2 * (fx1 - fx0 + fz1 - fz0); };
+  const E = { ix0: T, ix1: W - T, yb, part, sol, fex, e };
   for (const s of sec) {
-    const fh = s.fz1 - s.fz0;
-    if (s.oz1 - s.oz0 < V(40, 1.5)) { B.errs.push('has fronts that do not fit its height'); return B; }
-    if (s.kind === 'false') { slab('False front', s.fz0, s.fz1, s.fx0, s.fx1, 'fixed, over the sink'); continue; }
-    if (s.kind === 'drawer') {
-      const st = C.box.drawer, step = V(5, 0.25), bh = Math.min(V(250, 10), Math.floor((s.oz1 - s.oz0 - V(25, 1)) / step + 1e-6) * step), bw = s.ox1 - s.ox0 - V(26, 1), maxL = yb - T, SL = cabSlides().filter(v => v <= maxL + 0.01).pop();
-      slab('Drawer front', s.fz0, s.fz1, s.fx0, s.fx1); B.handles += W > V(760, 30) ? 2 : 1;
-      if (!SL || bh < V(50, 2) || bw < V(100, 4)) { B.errs.push('is too small for its drawers'); return B; }
-      const gr = V(6, 0.25), z = s.oz0 + V(12, 0.5), x0 = (W - bw) / 2;
-      B.slides.push(SL);
-      const a = part('Drawer side', 'drawer', SL, bh, st, 2, `groove ${fmtCut(gr)} deep for the bottom`), b = part('Drawer front and back', 'drawer', bw - 2 * st, bh, st, 2, 'between the drawer sides, same groove');
-      part('Drawer bottom', 'thin', cabFl(bw - 2 * st + 2 * gr - V(1, 1 / 16)), cabFl(SL - 2 * st + 2 * gr - V(1, 1 / 16)), BK, 1, 'in the grooves');
-      s.box = { w: bw, h: bh, l: SL, z };
-      const X = [0, -e * 0.85 - SL, 0]; sol([x0, 0, z, x0 + st, SL, z + bh], CCOL.drawer, X, a, { drawer: true }); sol([x0 + bw - st, 0, z, x0 + bw, SL, z + bh], CCOL.drawer, X, a, { drawer: true });
-      sol([x0 + st, 0, z, x0 + bw - st, st, z + bh], CCOL.drawer, X, b, { drawer: true }); sol([x0 + st, SL - st, z, x0 + bw - st, SL, z + bh], CCOL.drawer, X, b, { drawer: true });
-      continue;
+    if (s.kind !== 'false' && s.kind !== 'drawer') {
+      s.cz0 = z0 + T; s.cz1 = Math.min(s.oz1, H - T); s.shelves = cabShelfCount(u.shelves, u.type === 'sink' ? 0 : base ? 1 : Math.max(1, Math.round((H) / V(300, 12)) - 1));
     }
-    // shelves behind doors or in an open cabinet
-    const zs0 = z0 + T, zs1 = Math.min(s.oz1, H - T), def = u.type === 'sink' ? 0 : base ? 1 : Math.max(1, Math.round((H) / V(300, 12)) - 1);
-    const ns = u.shelves == null || u.shelves === '' ? def : Math.max(0, Math.min(8, Math.round(+u.shelves) || 0));
-    if (ns) {
-      const c = V(3, 0.125), sd = cabFl(bd - V(6, 0.25)); n = part('Shelf', 'box', cabFl(inW - c), sd, T, ns, 'adjustable'); B.shelves = ns; B.band += ns * inW;
-      for (let i = 1; i <= ns; i++) { const z = zs0 + (zs1 - zs0) * i / (ns + 1) - T / 2; sol([T + c / 2, ff + V(6, 0.25), z, W - T - c / 2, yb, z + T], CCOL.shelf, [0, 0, 0], n); }
-    }
-    if (s.kind === 'open') { B.fronts.push({ kind: 'open', x0: s.ox0, x1: s.ox1, z0: s.oz0, z1: s.oz1 }); continue; }
-    const cnt = [1, 2].includes(+u.doors) ? +u.doors : W > V(600, 24) + 1 ? 2 : 1, dw = cabFl((s.fx1 - s.fx0 - g * (cnt - 1)) / cnt), R = C.front.rail;
-    const shaker = C.front.style === 'shaker' && dw > 2 * R + V(50, 2) && fh > 2 * R + V(50, 2), nh = fh <= V(1000, 40) ? 2 : fh <= V(1500, 60) ? 3 : 4, dh = cabFl(fh);
-    let no;
-    if (shaker) {
-      const gr = V(10, 0.375), ex = 2 * gr - V(3, 0.125);
-      no = part('Door stile', 'solid', dh, R, FT, 2 * cnt, `groove ${fmtCut(gr)} deep, ${cabThick(BK)} wide, for the panel`);
-      part('Door rail', 'solid', dw - 2 * R + 2 * gr, R, FT, 2 * cnt, `${fmtCut(gr)} tongue on each end`);
-      part('Door panel', 'thin', cabFl(dh - 2 * R + ex), cabFl(dw - 2 * R + ex), BK, cnt, 'loose in the grooves');
-    } else { no = part('Door', 'front', dh, dw, FT, cnt); B.band += cnt * 2 * (dh + dw); }
-    B.doors += cnt; B.handles += cnt; B.hinges += cnt * nh; B.doorW = dw;
-    for (let i = 0; i < cnt; i++) { const x = s.fx0 + i * (dw + g); B.fronts.push({ kind: 'door', x0: x, x1: x + dw, z0: s.fz0, z1: s.fz1, hinge: cnt === 2 ? (i ? 'r' : 'l') : 'l', shaker: shaker ? R : 0 }); sol([x, -FT, s.fz0, x + dw, 0, s.fz1], CCOL.front, fex, no, { front: true }); }
-    if (dw > V(600, 24)) B.warns.push('has doors wider than ' + fmtCut(V(600, 24)) + '; two doors hang better');
+    if (!cabSection(C, B, u, s, E)) return B;
   }
   if (W > V(915, 36) && B.shelves) B.warns.push('has shelves longer than ' + fmtCut(V(915, 36)) + ', which can sag');
-  // equal parts are one line
-  const merged = [], map = {};
-  B.parts.forEach((p, i) => { const q = merged.findIndex(x => x.name === p.name && x.mat === p.mat && Math.abs(x.l - p.l) < 0.3 && Math.abs(x.w - p.w) < 0.3 && x.note === p.note); if (q >= 0) { merged[q].qty += p.qty; map[i + 1] = q + 1; } else { merged.push(p); map[i + 1] = merged.length; } });
-  B.parts = merged; B.solids.forEach(s => { s.no = map[s.no]; });
+  cabMergeParts(B);
   return B;
+}
+
+// a freestanding piece: one box with sections side by side
+function cabBuildFree(C) {
+  const m = cmet(), V = (mm, i) => m ? mm : i * IN_MM, F = C.free, { w: W, h: H, d: D } = F, T = C.box.t, BK = C.box.back, ff = C.box.build === 'frame' ? C.box.frameT : 0, fw = C.box.frameW, g = C.front.gap, ov = C.front.over;
+  const z0 = F.base === 'none' ? 0 : F.kickH, legs = F.base === 'legs' && z0 > 0, kd = F.base === 'kick' ? Math.max(0, F.kickD - ff) : 0, flush = F.base === 'flush' && z0 > 0, over = F.top === 'over', Hb = over ? H - T : H, zs = legs ? z0 : 0, bz = flush ? 0 : z0;
+  const bd = D - ff - BK, yb = D - BK, inW = W - 2 * T, us = F.units, N = us.length, ti = over ? Hb : Hb - T, po = over ? F.over : 0;
+  const B = { row: 'free', type: 'free', W, D, H, z0, kd, ff, T, bd, bz, legs, flush, over: po, topOn: over, parts: [], solids: [], fronts: [], errs: [], warns: [], doors: 0, handles: 0, hinges: 0, slides: [], band: 0, sec: [], bays: [], shelves: 0 };
+  // the clear widths of the sections
+  const clear = inW - (N - 1) * T, auto = us.filter(u => !u.w || N === 1), fixed = N === 1 ? 0 : us.reduce((a, u) => a + (u.w || 0), 0), aw = auto.length ? cabFl((clear - fixed) / auto.length) : 0;
+  let x = T; us.forEach((u, i) => { const last = i === N - 1 && !u.w || N === 1, w = last ? W - T - x : u.w || Math.max(aw, 0); B.bays.push({ u, x, w }); x += w + T; });
+  if (inW < V(80, 3) || bd < V(80, 3) || Hb - z0 < V(150, 6)) { B.errs.push('The piece is too small to build.'); return B; }
+  if (auto.length && aw < cabMinW() - 0.01) { B.errs.push(`The sections do not fit: ${fmtCut(Math.max(0, clear - fixed))} is left for ${auto.length} section${auto.length > 1 ? 's' : ''}. Make one narrower or delete one.`); return B; }
+  if (!auto.length && Math.abs(clear - fixed) > 0.5) { B.errs.push(`The sections add up to ${fmtCut(fixed)}, but the inside is ${fmtCut(clear)}. Leave the width of one section empty.`); return B; }
+  const part = (name, mat, l, w, t, qty, note) => { B.parts.push({ name, mat, l, w, t, qty, note: note || '' }); return B.parts.length; };
+  const sol = (b, color, ex, no, o) => B.solids.push(Object.assign({ b, color, ex: ex || [0, 0, 0], no }, o || {}));
+  const e = Math.min(Math.max(W, D) * 0.42, V(500, 20)), sp = N > 1 ? e * 0.5 : 0, bx = i => (i - (N - 1) / 2) * sp, side = -bx(0) + e;
+  // the box
+  const notch = kd > 0 && z0 > 0 ? [ff + kd, z0] : null;
+  let n = part('Side', 'box', Hb - zs, bd, T, 2, notch ? `notch ${fmtCut(kd)} x ${fmtCut(z0)} at the bottom front for the toe kick` : '');
+  sol([0, ff, zs, T, yb, Hb], CCOL.side, [-side, 0, 0], n, { notch, up: 1 }); sol([W - T, ff, zs, W, yb, Hb], CCOL.side, [side, 0, 0], n, { notch, up: 1 });
+  n = part('Bottom', 'box', inW, bd, T, 1); sol([T, ff, z0, W - T, yb, z0 + T], CCOL.panel, [0, 0, -e * 0.35], n);
+  if (over) { n = part('Top', 'box', W + 2 * po, D + po, T, 1, 'over the sides, flush at the back'); sol([-po, -po, Hb, W + po, D, H], CCOL.panel, [0, 0, e * 0.6], n); B.band += W + 2 * po + 2 * (D + po); }
+  else { n = part('Top', 'box', inW, bd, T, 1, 'between the sides'); sol([T, ff, Hb - T, W - T, yb, Hb], CCOL.panel, [0, 0, e * 0.6], n); if (!ff) B.band += inW; }
+  if (N > 1) { n = part('Divider', 'box', ti - z0 - T, bd, T, N - 1); for (let i = 0; i < N - 1; i++) { const x = B.bays[i].x + B.bays[i].w; sol([x, ff, z0 + T, x + T, yb, ti], CCOL.side, [(bx(i) + bx(i + 1)) / 2, 0, 0], n, { up: 1 }); } }
+  if (z0 > 0 && !legs) {
+    if (!(flush && ff)) { n = part('Toe kick', 'box', inW, z0, T, 1, 'between the sides, under the bottom'); sol([T, ff + kd, 0, W - T, ff + kd + T, z0], CCOL.kick, [0, -e * 0.5, -e * 0.5], n); }
+    n = part('Base support', 'box', inW, z0, T, flush && ff ? 2 : 1, flush && ff ? 'on edge under the bottom, front and back' : 'on edge under the bottom, at the back'); sol([T, yb - T, 0, W - T, yb, z0], CCOL.kick, [0, 0, -e * 0.5], n); if (flush && ff) sol([T, ff, 0, W - T, ff + T, z0], CCOL.kick, [0, 0, -e * 0.5], n);
+  }
+  if (legs) { const a = V(45, 1.75), c = V(20, 0.75), xs = W > V(1200, 48) ? [c, (W - a) / 2, W - a - c] : [c, W - a - c]; B.legN = xs.length * 2; B.legX = xs.map(x => [x, x + a]); for (const x of xs) for (const y of [ff + c, yb - a - c]) sol([x, y, 0, x + a, y + a, z0], CCOL.kick, [0, 0, -e * 0.7], 0); }
+  // the back, in one piece where a sheet allows it, otherwise meeting on the dividers
+  const bh = Hb - z0, one = W <= C.sheet.w + 0.01 || (W <= C.sheet.l + 0.01 && bh <= C.sheet.w + 0.01), cuts = [0];
+  if (!one) for (let i = 0; i < N; i++) { const end = i === N - 1 ? W : B.bays[i].x + B.bays[i].w + T / 2, nx = i === N - 1 ? 0 : i === N - 2 ? W : B.bays[i + 1].x + B.bays[i + 1].w + T / 2; if (i < N - 1 && nx - cuts[cuts.length - 1] > C.sheet.w + 0.01) cuts.push(end); }
+  cuts.push(W); for (let i = 0; i < cuts.length - 1; i++) { n = part('Back', 'thin', bh, cuts[i + 1] - cuts[i], BK, 1, cuts.length > 2 ? 'over the back edges, meeting on a divider' : 'over the back edges of the box'); sol([cuts[i], yb, z0, cuts[i + 1], D, Hb], CCOL.back, [0, e * 0.9, 0], n); }
+  if (!ff) B.band += 2 * (Hb - bz) + inW + (N - 1) * (ti - z0 - T);
+  // the frame: stiles at the sides and on the dividers, rails between them
+  const fx = [0, -e * 0.7, 0], edge = B.bays.map((b, i) => { const c = v => v + T / 2; return { a: i ? c(b.x - T) : 0, b: i < N - 1 ? c(b.x + b.w) : W }; }), fh = Hb - bz, rb = (flush ? z0 : 0) + fw;
+  if (ff) {
+    n = part('Frame stile', 'solid', fh, fw, ff, N + 1, N > 1 ? 'at the sides and on the dividers' : '');
+    sol([0, 0, bz, fw, ff, Hb], CCOL.frame, fx, n, { up: 1 }); sol([W - fw, 0, bz, W, ff, Hb], CCOL.frame, fx, n, { up: 1 }); for (let i = 1; i < N; i++) sol([edge[i].a - fw / 2, 0, bz, edge[i].a + fw / 2, ff, Hb], CCOL.frame, fx, n, { up: 1 });
+  }
+  const drawers = us.some(u => u.type === 'door' || u.type === 'drawers'), fex = [0, -e * (drawers ? 1.15 : 1.5) - (drawers ? cabSlides().filter(v => v <= yb - T + 0.01).pop() || 0 : 0), 0];
+  for (let i = 0; i < N; i++) {
+    const { u, x: ix0, w } = B.bays[i], ix1 = ix0 + w, who = N > 1 ? `Section ${i + 1}` : 'The piece', nd = Math.max(1, Math.min(6, Math.round(+u.drawers) || 3));
+    const kinds = u.type === 'door' ? ['drawer', 'doors'] : u.type === 'drawers' ? Array(nd).fill('drawer') : u.type === 'lower' ? ['open', 'doors'] : [u.type === 'doors' ? 'doors' : 'open'], k = kinds.length, top1 = k > 1 && !(u.type === 'drawers' && k < 3) && u.type !== 'lower';
+    const ox0 = ff ? (i ? edge[i].a + fw / 2 : fw) : ix0, ox1 = ff ? (i < N - 1 ? edge[i].b - fw / 2 : W - fw) : ix1, fx0 = ff ? ox0 - ov : edge[i].a + g / 2, fx1 = ff ? ox1 + ov : edge[i].b - g / 2, sec = [];
+    const bsol = (b, c, ex, no, o) => sol(b, c, [ex[0] + bx(i), ex[1], ex[2]], no, Object.assign({ bay: i }, o || {}));
+    if (ff) {
+      const HI = fh - rb - fw * k, h1 = cabFl(C.front.drawerH - 2 * ov), low = cabFl(F.lowH - 2 * ov), rest = cabFl(u.type === 'lower' ? HI - low : top1 ? (HI - h1) / (k - 1) : HI / k); let z = Hb - fw;
+      if (ox1 - ox0 < V(75, 3)) { B.errs.push(`${who} is too narrow for its face frame.`); return B; }
+      n = part('Frame rail', 'solid', ox1 - ox0, fw, ff, k, 'between the stiles'); const nb = flush ? part('Bottom frame rail', 'solid', ox1 - ox0, rb, ff, 1, 'between the stiles, down to the floor') : 0; if (!flush) B.parts[n - 1].qty++;
+      const fs = (b, no) => sol(b, CCOL.frame, fx, no, { bay: i }); fs([ox0, 0, Hb - fw, ox1, ff, Hb], n);
+      kinds.forEach((kind, j) => {
+        const last = j === k - 1, zb = last ? bz + rb : z - (top1 && j === 0 ? h1 : rest); sec.push({ kind, oz0: zb, oz1: z, fz0: zb - ov, fz1: z + ov });
+        fs([ox0, 0, last ? bz : zb - fw, ox1, ff, zb], last && flush ? nb : n); z = zb - fw;
+      });
+    } else {
+      const FH = Hb - z0 - k * g, h1 = C.front.drawerH, rest = cabFl(u.type === 'lower' ? FH - F.lowH : top1 ? (FH - h1) / (k - 1) : FH / k); let z = Hb - g / 2;
+      kinds.forEach((kind, j) => {
+        const last = j === k - 1, zb = last ? z0 + g / 2 : z - (top1 && j === 0 ? h1 : rest); sec.push({ kind, oz0: Math.max(zb, z0 + T), oz1: Math.min(z, ti), fz0: zb, fz1: z }); z = zb - g;
+      });
+    }
+    if (u.type === 'lower') {   // the shelf between the doors and the open part
+      const zt = sec[0].oz0; if (zt > ti - V(80, 3)) { B.errs.push(`${who} has lower doors that do not fit its height.`); return B; }
+      n = part('Fixed shelf', 'box', cabFl(w), bd, T, 1, 'glued and screwed'); bsol([ix0, ff, zt - T, ix1, yb, zt], CCOL.panel, [0, 0, 0], n); if (!ff) { B.band += w; sec[1].oz1 = zt - T; }
+      sec[0].cz0 = zt; sec[0].cz1 = ti; sec[1].cz0 = z0 + T; sec[1].cz1 = zt - T;
+    }
+    const E = { ix0, ix1, yb, part, sol: bsol, fex, e, u: i, w, fixed: true, divL: i > 0, divR: i < N - 1, err: t => B.errs.push(`${who} ${t}.`), warn: t => B.warns.push(`${who} ${t}.`) };
+    let shelved = false;
+    for (const s of sec) {
+      Object.assign(s, { ox0, ox1, fx0, fx1, bay: i }); B.sec.push(s);
+      if (s.kind !== 'drawer') { if (s.cz0 == null) { s.cz0 = z0 + T; s.cz1 = Math.min(s.oz1, ti); } const open = s.kind === 'open', nat = Math.max(open ? 0 : 1, Math.round((s.cz1 - s.cz0) / V(320, 12.5)) - 1); s.shelves = cabShelfCount(u.type === 'lower' && !open ? u.shelves2 : u.shelves, nat); if (s.shelves) shelved = true; if (s.shelves && (s.cz1 - s.cz0) / (s.shelves + 1) < 3 * T) { E.err('has too many shelves for its height'); return B; } }
+      if (!cabSection(C, B, u, s, E)) return B;
+    }
+    if (shelved && w > cabShelfMax() + 1) E.warn(`has shelves longer than ${fmtCut(cabShelfMax())}, which sag under books. Add a section`);
+  }
+  B.fixed = B.parts.reduce((a, p) => a + (p.name === 'Fixed shelf' ? p.qty : 0), 0);
+  if (B.fronts.some(f => f.kind !== 'open' && f.z0 < V(6, 0.25))) B.warns.push('The doors or drawers reach the floor. Choose a base so they clear it.');
+  B.joints = 4 + (N - 1) * 2 + B.fixed * 2 + (z0 > 0 && !legs ? 4 : 0);
+  cabMergeParts(B); return B;
+}
+function cabFreeLayout(C) {
+  const F = C.free, B = cabBuildFree(C), L = { geom: cabGeom(C), len: F.w, H: F.h, errs: B.errs.slice(), warns: B.warns.slice(), rows: {}, cabs: [], tops: [], fill: [], B };
+  L.rows.free = { list: B.bays.map((b, i) => ({ u: b.u, row: 'free', x: b.x, w: b.w, gap: false, label: 'Section ' + (i + 1), B })), end: F.w, left: 0 };
+  for (let i = 1; i <= F.qty; i++) L.cabs.push({ u: F.units[0], row: 'free', x: 0, w: F.w, gap: false, label: 'F' + i, B });
+  return L;
 }
 
 // ---------- the run ----------
 function cabLayout(C) {
   const geom = cabGeom(C), key = JSON.stringify([C, geom, unitsOf(), P.prec]), hit = CABCACHE.get(C.id); if (hit && hit.key === key) return hit.L;
+  if (C.free) { const L = cabFreeLayout(C); cabQuantities(C, L); CABCACHE.set(C.id, { key, L }); return L; }
   const L = { geom, len: geom.len, H: geom.H, errs: [], warns: [], rows: {}, cabs: [], tops: [], fill: [] };
   if (geom.lost) L.warns.push('The wall is gone; the cabinets keep its last length.');
   for (const row of ['base', 'wall']) {
@@ -298,13 +422,17 @@ function cabMaterials(C, L) {
   const bw = new Map(); L.boards.forEach(b => { const k = cabBoardName(b); bw.set(k, (bw.get(k) || 0) + 1); });
   for (const [k, n] of bw) rows.push(['Board', k + ', solid wood', n, 'each ' + formatLength(C.sheet.board) + ' long']);
   for (const t of L.tops) rows.push(['Countertop', `${fmtLong(t.w)} x ${fmtCut(t.d)}`, 1, fmtCut(C.top.t) + ' thick']);
-  if (sum(B => B.hinges)) rows.push(['Hinge', C.box.build === 'frame' ? `Concealed, face frame, ${fmtCut(C.front.over)} overlay` : `Concealed, full overlay, ${fmtCut(C.box.t)} side`, sum(B => B.hinges), sum(B => B.doors) + ' doors']);
+  if (sum(B => B.hinges)) rows.push(['Hinge', C.box.build === 'frame' ? `Concealed, face frame, ${fmtCut(C.front.over)} overlay` : `Concealed, full overlay, ${fmtCut(C.box.t)} side`, sum(B => B.hinges), sum(B => B.doors) + ' doors' + (sum(B => B.half || 0) ? `; ${sum(B => B.half || 0)} of them half overlay, at the dividers` : '')]);
   const sl = new Map(); cabs.forEach(q => q.B.slides.forEach(s => sl.set(s, (sl.get(s) || 0) + 1)));
   for (const [s, n] of sl) rows.push(['Drawer slides (pair)', `Side mount, ${fmtCut(s)}, ${m ? '13 mm' : '1/2"'} each side`, n, C.box.build === 'frame' ? 'with rear brackets for a face frame' : '']);
   if (sum(B => B.handles)) rows.push(['Handle or knob', '', sum(B => B.handles), 'two on wide drawers']);
   if (sum(B => B.shelves || 0)) rows.push(['Shelf pin', m ? '5 mm' : '1/4"', sum(B => B.shelves || 0) * 4, '4 per shelf']);
   const band = sum(B => B.band) * 1.1; if (band) rows.push(['Edge banding', cabThick(C.box.t) + ' wide', m ? (band / 1000).toFixed(0) + ' m' : Math.ceil(band / IN_MM / 12) + ' ft', 'visible plywood edges, with 10% extra']);
-  const jn = sum(B => B.row === 'base' ? 5 : 4); rows.push(['Pocket or box screw', m ? '4 x 32 mm' : '1 1/4"', jn * 6 + (C.box.build === 'frame' ? sum(B => (B.sec || []).length + 1) * 4 : 0), 'estimate, with wood glue']);
+  const jn = sum(B => B.joints || (B.row === 'base' ? 5 : 4)); rows.push(['Pocket or box screw', m ? '4 x 32 mm' : '1 1/4"', jn * 6 + (C.box.build === 'frame' ? sum(B => (B.sec || []).length + 1) * 4 : 0), 'estimate, with wood glue']);
+  if (C.free) {
+    const legs = sum(B => B.legN || 0); if (legs) rows.push(['Furniture leg', fmtCut(C.free.kickH) + ' high, with mounting plate', legs, 'screwed under the bottom']);
+    rows.push(['Anti-tip strap or bracket', 'with screws for wood and for the wall stud', cabs.length * 2, 'keeps the piece from tipping over']); return rows;
+  }
   rows.push(['Mounting screw', m ? '5 x 75 mm cabinet screw' : '3" cabinet screw', cabs.length * 4, 'into the studs, at least 2 studs per cabinet where they line up']);
   return rows;
 }

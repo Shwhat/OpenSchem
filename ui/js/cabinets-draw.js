@@ -2,9 +2,12 @@
 // the fronts of one cabinet seen from the front; put(x, z) turns cabinet coordinates into sheet coordinates
 function cabFrontSVG(q, X, Z, out) {
   const B = q.B, rect = (x0, z0, x1, z1, cls) => out.push(`<rect class="${cls}" x="${X(x0)}" y="${Z(z1)}" width="${r2(X(x1) - X(x0))}" height="${r2(Z(z0) - Z(z1))}"/>`);
-  rect(0, B.z0, B.W, B.H, 'cbbox'); if (B.z0 > 0) rect(0, 0, B.W, B.z0, 'cbkick');
+  if (B.row === 'free') {
+    const Hb = B.topOn ? B.H - B.T : B.H; rect(0, B.bz, B.W, Hb, 'cbbox'); if (Hb < B.H) rect(-B.over, Hb, B.W + B.over, B.H, 'cbbox');
+    if (B.legs) for (const [a, b] of B.legX) rect(a, 0, b, B.z0, 'cbkick'); else if (B.bz > 0) rect(0, 0, B.W, B.bz, 'cbkick');
+  } else { rect(0, B.z0, B.W, B.H, 'cbbox'); if (B.z0 > 0) rect(0, 0, B.W, B.z0, 'cbkick'); }
   for (const f of B.fronts) {
-    if (f.kind === 'open') { rect(f.x0, f.z0, f.x1, f.z1, 'cbopen'); for (let i = 1; i <= (B.shelves || 0); i++) { const z = f.z0 + (f.z1 - f.z0) * i / (B.shelves + 1); rect(f.x0, z - B.T / 2, f.x1, z + B.T / 2, 'cbbox'); } continue; }
+    if (f.kind === 'open') { rect(f.x0, f.z0, f.x1, f.z1, 'cbopen'); for (const z of f.sh) rect(f.x0, z, f.x1, z + B.T, 'cbbox'); continue; }
     rect(f.x0, f.z0, f.x1, f.z1, 'cbfront');
     if (f.kind === 'door') {
       if (f.shaker) rect(f.x0 + f.shaker, f.z0 + f.shaker, f.x1 - f.shaker, f.z1 - f.shaker, 'cbpanel');
@@ -13,9 +16,39 @@ function cabFrontSVG(q, X, Z, out) {
     }
   }
 }
+const cabWhat = q => q.row === 'free' ? cabFreeWhat(q.B) : cabTypeName(q.row, q.u.type);
+const cabFreeWhat = B => { const t = [...new Set(B.bays.map(b => b.u.type))]; return t.map(x => cabTypeName('free', x)).join(', '); };
+const cabFreeSize = B => `${fmtCut(B.W)} wide x ${fmtCut(B.H)} high x ${fmtCut(B.D)} deep`;
+// a freestanding piece: the front, and the side to the right of it
+function cabFreePageSVG(pg, C, s, o) {
+  const L = cabLayout(C), B = L.B, F = C.free, FT = B.fronts.some(f => f.kind !== 'open') ? C.front.t : 0; let xf, off = 0;
+  for (const k of FSCALES[unitsOf()]) { off = B.W + 34 * k; xf = frameCanvas(pg, [0, 0, off + B.D, B.H], [32, 14, 24, 14]); if (xf.k <= k) break; }
+  const D = frameDraw(xf), { X, Y } = xf, out = D.out, on = id => !o.print && sel.has(id), Hb = F.top === 'over' ? B.H - B.T : B.H, z0 = B.z0;
+  if (B.errs.length) D.rect(0, 0, B.W, B.H, 'cbbox'); else cabFrontSVG({ B }, X, Y, out);
+  D.line(-150, 0, off + B.D + 150, 0, 'frground');
+  B.bays.forEach((b, i) => {
+    if (b.w <= 0) return;
+    out.push(`<g data-id="${b.u.id}" class="cbu">`); if (B.bays.length > 1) D.text(X(b.x + b.w / 2), Y(Hb - B.T) + 6, String(i + 1), { size: 3, anchor: 'middle', bold: true, cls: 'cblbl' });
+    out.push(`<rect class="cbhit${on(b.u.id) ? ' on' : ''}" x="${X(b.x)}" y="${Y(Hb)}" width="${r2(b.w / xf.k)}" height="${r2((Hb - z0) / xf.k)}"/></g>`);
+    if (B.bays.length > 1) D.dimH(X(b.x), X(b.x + b.w), Y(0) + 6, fmtCut(b.w), !!b.u.w);
+    if (!o.print && i < B.bays.length - 1) out.push(`<rect class="cbedge" data-cabedge="free:${i}" x="${r2(X(b.x + b.w + B.T / 2) - 0.9)}" y="${Y(Hb)}" width="1.8" height="${r2((Hb - z0) / xf.k)}"/>`);
+  });
+  D.dimH(X(0), X(B.W), Y(0) + 13, 'Width ' + fmtCut(B.W)); D.dimV(X(0) - 12, Y(0), Y(B.H), 'Height ' + fmtCut(B.H)); if (z0) D.dimV(X(0) - 5, Y(0), Y(z0), fmtCut(z0));
+  // the side
+  const Q = (y0, z0, y1, z1, cls) => D.rect(off + y0, z0, off + y1, z1, cls), body = B.legs ? z0 : 0;
+  if (B.kd && z0) D.poly([[B.ff + B.kd, 0], [B.D, 0], [B.D, Hb], [0, Hb], [0, z0], [B.ff + B.kd, z0]].map(p => [off + p[0], p[1]]), 'cbbox'); else Q(0, body, B.D, Hb, 'cbbox');
+  if (B.legs) { const a = cmet() ? 45 : 1.75 * IN_MM, c = cmet() ? 20 : 0.75 * IN_MM; Q(B.ff + c, 0, B.ff + c + a, z0, 'cbkick'); Q(B.ff + B.bd - a - c, 0, B.ff + B.bd - c, z0, 'cbkick'); }
+  if (Hb < B.H) Q(-B.over, Hb, B.D, B.H, 'cbbox');
+  if (FT) { const f = B.fronts.filter(v => v.kind !== 'open'); Q(-FT, Math.min(...f.map(v => v.z0)), 0, Math.max(...f.map(v => v.z1)), 'cbfront'); }
+  D.dimH(X(off), X(off + B.D), Y(0) + 6, 'Depth ' + fmtCut(B.D)); D.text(X(B.W / 2), Y(B.H) - 4, 'Front', { size: 2.8, anchor: 'middle', bold: true }); D.text(X(off + B.D / 2), Y(B.H) - 4, 'Side', { size: 2.8, anchor: 'middle', bold: true });
+  let foot = SH.tb - 3; for (const t of L.errs.concat(L.warns).slice(0, 4).reverse()) { s += txt(SH.x0 + 4, foot, t, { size: 2.6, cls: 'tw' }); foot -= 4; }
+  s += txt(SH.x0 + 4, SH.hdr + 6, `${C.name}  ·  ${cabFreeSize(B)}  ·  ${C.box.build === 'frame' ? 'Face frame' : 'Frameless'}${F.qty > 1 ? `  ·  make ${F.qty}` : ''}  ·  ${scaleText(xf.k)}`, { size: 3, cls: 'tc' });
+  return s + out.join('');
+}
 function cabPageSVG(pg, o = {}) {
   const all = allPages(); let s = frameSVG(pg, all.indexOf(pg), all.length);
   const C = cabOf(pg); if (!C) return s + txt(SH.x0 + 10, SH.hdr + 20, 'These cabinets no longer exist.', { size: 3.5 });
+  if (C.free) return cabFreePageSVG(pg, C, s, o);
   const L = cabLayout(C), W = L.len, H = L.H, bD = C.base.on ? C.base.d + (C.top.on ? C.top.over : 0) : C.wall.d;
   // the plan sits under the elevation, with room for the dimensions between them
   let xf, off = 0; const span = Math.max(W, ...Object.values(L.rows).map(r => r.end));
@@ -124,6 +157,19 @@ function cabFacesSVG(solids, cell, yaw, pitch, marks = []) {
   for (const m of marks) { const [x, y] = S(projPt(m.p, ax)); s += `<circle class="cbmark" cx="${x}" cy="${y}" r="2.1"/>` + txt(x, y + 0.9, String(m.t), { size: 2.5, anchor: 'middle', bold: true, cls: 'cbmarkt' }); }
   return s;
 }
+// a freestanding piece as built
+function cabFreeSolids(C, B) {
+  const S = [], FT = C.front.t, Hb = C.free.top === 'over' ? B.H - B.T : B.H, body = B.ff ? CCOL.frame : CCOL.side, y1 = B.D;
+  if (B.legs) for (const p of B.solids.filter(p => !p.no)) { const l = boxSolid(...p.b, CCOL.kick); l.floor = true; S.push(l); }
+  else if (B.bz > 0) { const k = boxSolid(0, B.ff + B.kd, 0, B.W, y1, B.bz, CCOL.kick); k.floor = true; S.push(k); }
+  const box = boxSolid(0, 0, B.bz, B.W, y1, Hb, body), add = (x0, y0, z0, x1, z1, c, d) => box.after.push(boxSolid(x0, y0, z0, x1, y0 + d, z1, c)); box.after = [];
+  for (const f of B.fronts) {
+    if (f.kind === 'open') { add(f.x0, -1, f.z0, f.x1, f.z1, '#a88f63', 1); for (const z of f.sh) add(f.x0, -2, z, f.x1, z + B.T, CCOL.shelf, 1); continue; }
+    add(f.x0, -FT, f.z0, f.x1, f.z1, CCOL.front, FT); if (f.shaker) add(f.x0 + f.shaker, -FT - 1, f.z0 + f.shaker, f.x1 - f.shaker, f.z1 - f.shaker, '#cbd5df', 1);
+  }
+  S.push(box); if (Hb < B.H) { const t = boxSolid(-B.over, -B.over, Hb, B.W + B.over, y1, B.H, CCOL.panel); t.last = true; S.push(t); }
+  return S;
+}
 // the whole run as built, with the wall behind it
 function cabRunSolids(C, L) {
   const S = [], D = Math.max(C.base.on ? C.base.d : 0, C.wall.on ? C.wall.d : 0), FT = C.front.t;
@@ -161,47 +207,71 @@ function cabSteps(C, q) {
   st.push(base ? 'Set the cabinet on the floor, shim it level from the highest point, and screw through the mounting rail into the wall studs.' : `Hold the cabinet with its bottom ${fmtCut(C.wall.z + C.wall.h - B.H)} above the floor and screw through both mounting rails into the wall studs.`);
   return st;
 }
+function cabFreeSteps(C, B) {
+  const F = C.free, no = nm => { const a = B.parts.flatMap((p, i) => p.name === nm ? [i + 1] : []); return a.length ? ` (${a.join(', ')})` : ''; }, st = [], N = B.bays.length;
+  st.push(`Cut every piece in the table and write its number on it. Measure your real plywood thickness first; these sizes use ${cabThick(B.T)}.`);
+  if (B.z0 > 0 && B.kd > 0) st.push(`Cut the toe kick notch out of the bottom front corner of both sides${no('Side')}: ${fmtCut(B.kd)} deep, ${fmtCut(B.z0)} high. Make one left and one right side.`);
+  if (B.shelves) st.push(`Drill two rows of shelf pin holes in the sides${N > 1 ? ' and on both faces of the dividers' : ''}, ${cmet() ? '50 mm' : '2"'} from the front and back edges and ${cmet() ? '32 mm' : '1 1/4"'} apart.${N > 1 ? ' Offset the holes on the two faces of a divider, so they do not meet.' : ''}`);
+  if (!B.ff) st.push('Put edge banding on every plywood edge that shows.'); else if (B.shelves || B.over) st.push('Put edge banding on the front edges of the shelves' + (B.over ? ' and on the front and sides of the top.' : '.'));
+  st.push(`Glue and screw the bottom${no('Bottom')} between the sides` + (B.legs ? ', flush with their lower ends.' : B.z0 > 0 ? `, its underside ${fmtCut(B.z0)} up from the floor end.` : ', flush with their lower ends.') + (F.top === 'over' ? '' : ` Do the same with the top${no('Top')}, flush with the upper ends.`));
+  if (N > 1) st.push(`Fix the divider${N > 2 ? 's' : ''}${no('Divider')} so the sections are ${B.bays.map(b => fmtCut(b.w)).join(', ')} wide inside, from left to right.`);
+  if (F.top === 'over') st.push(`Lay the top${no('Top')} on the sides, flush at the back${B.over ? ` and ${fmtCut(B.over)} over at the front and sides` : ''}. Glue and screw it down, or use pocket screws from inside.`);
+  const fs = B.bays.map((b, i) => [i, B.solids.filter(p => p.no && p.bay === i && B.parts[p.no - 1].name === 'Fixed shelf').map(p => p.b[2]).sort((a, b) => a - b)]).filter(x => x[1].length), many = fs.length > 1 || (fs[0] || [0, []])[1].length > 1;
+  if (fs.length) st.push(`Glue and screw the fixed ${many ? 'shelves' : 'shelf'}${no('Fixed shelf')} in place. Height of the underside above the floor: ${fs.map(([i, z]) => (N > 1 ? `section ${i + 1} at ` : '') + z.map(v => fmtCut(v)).join(' and ')).join('; ')}.`);
+  if (no('Base support')) st.push(`Fix ${no('Toe kick') ? `the toe kick${no('Toe kick')} at the front and the base support${no('Base support')} at the back` : `the base supports${no('Base support')} at the front and back`}, on edge under the bottom.`);
+  st.push(`Measure both diagonals. When they match, the box is square: glue and screw the back${no('Back')} over the back edges. The back keeps the piece from racking, so do not leave it out.`);
+  if (B.ff) st.push(`Join the face frame flat on the bench: stiles${no('Frame stile')} upright, rails${no('Frame rail')}${no('Bottom frame rail')} between them. Glue it to the front of the box, flush with the outside of the sides${N > 1 ? ' and centered on the dividers' : ''}.`);
+  const dr = B.sec.filter(s => s.box); if (dr.length) st.push(`Build ${dr.length > 1 ? dr.length + ' drawer boxes' : 'the drawer box'} with the bottom in its grooves: ${[...new Set(dr.map(s => `${fmtCut(s.box.w)} wide x ${fmtCut(s.box.h)} high x ${fmtCut(s.box.l)} long`))].join('; ')}. Mount the slides level and check that each box runs freely before fixing its front.`);
+  if (no('Door stile')) st.push(`Make the doors: glue the rails${no('Door rail')} into the stiles${no('Door stile')} around the panel${no('Door panel')}. Do not glue the panel.`);
+  if (B.doors) st.push(`Hang the doors with the hinges in the materials list` + (B.ff ? `, covering the frame by ${fmtCut(C.front.over)}` : `, with ${fmtCut(C.front.gap)} between fronts`) + '.');
+  if (B.legs) st.push(`Screw the ${B.legN} legs under the bottom, close to the sides.`);
+  st.push('Set the piece level, then fasten the anti-tip straps from the top to a wall stud, even when the piece feels steady.');
+  return st;
+}
 function cabPlanSVG(rp) {
   const C = (P.cabinets || []).find(c => c.id === rp.cab); if (!C) return cabReportHead(rp, '');
   const L = cabLayout(C), x0 = SH.x0 + 3, x1 = SH.x1 - 3, y0 = SH.hdr + 19, y1 = SH.tb - 3; let s = '';
   // the overview: all cabinets in 3D and a schedule
   if (rp.view < 0) {
-    s = cabReportHead(rp, `${L.cabs.length} cabinets on a wall of ${fmtLong(L.len)}. One page for each different cabinet follows.`);
-    const rows = L.cabs.map(q => [q.label, cabTypeName(q.row, q.u.type), fmtCut(q.B.W), fmtCut(q.B.H), fmtCut(q.B.D), String(cabGroups(C, L).findIndex(g => g.labels.includes(q.label)) + 2)]);
+    const fr = C.free;
+    s = cabReportHead(rp, fr ? `${cabFreeSize(L.B)}${fr.qty > 1 ? `, make ${fr.qty}` : ''}. The pieces and building steps follow.` : `${L.cabs.length} cabinets on a wall of ${fmtLong(L.len)}. One page for each different cabinet follows.`);
+    const rows = fr ? L.B.bays.map((b, i) => [String(i + 1), cabTypeName('free', b.u.type), fmtCut(b.w), fmtCut((fr.top === 'over' ? L.B.H : L.B.H - L.B.T) - (fr.top === 'over' ? L.B.T : 0) - L.B.z0 - L.B.T), fmtCut(L.B.bd), '2']) : L.cabs.map(q => [q.label, cabTypeName(q.row, q.u.type), fmtCut(q.B.W), fmtCut(q.B.H), fmtCut(q.B.D), String(cabGroups(C, L).findIndex(g => g.labels.includes(q.label)) + 2)]);
     const rh = Math.min(5, 88 / Math.max(1, Math.ceil(rows.length / 2) + 1)), th = (Math.ceil(rows.length / 2) + 1) * rh;
-    s += cabFacesSVG(cabRunSolids(C, L), [x0 + 10, y0, x1 - 10, y1 - th - 6], -0.5, 0.36);
-    const cw = [16, 58, 28, 28, 28, 22], hd = ['No.', 'Cabinet', 'Width', 'Height', 'Depth', 'Sheet'], half = Math.ceil(rows.length / 2);
+    s += cabFacesSVG(fr ? L.errs.length && L.B.errs.length ? [] : cabFreeSolids(C, L.B) : cabRunSolids(C, L), [x0 + 10, y0, x1 - 10, y1 - th - 6], -0.5, 0.36);
+    const cw = [16, 58, 28, 28, 28, 22], hd = fr ? ['No.', 'Section', 'Inside width', 'Height', 'Depth', 'Sheet'] : ['No.', 'Cabinet', 'Width', 'Height', 'Depth', 'Sheet'], half = Math.ceil(rows.length / 2);
     [0, 1].forEach(c => { const list = rows.slice(c * half, (c + 1) * half); if (!list.length) return; [hd].concat(list).forEach((r, i) => { let x = x0 + c * 200; const y = y1 - th + (i + 1) * rh - 1.2; r.forEach((t, j) => { s += txt(x, y, t, { size: 2.6, bold: !i || !j }); x += cw[j]; }); s += `<line class="frame2" x1="${x0 + c * 200}" y1="${r2(y + 1.2)}" x2="${x0 + c * 200 + 184}" y2="${r2(y + 1.2)}"/>`; }); });
     return s;
   }
   const g = cabGroups(C, L)[rp.view]; if (!g) return cabReportHead(rp, '');
   const q = g.q, B = q.B;
-  s = cabReportHead(rp, `${g.labels.join(', ')}  ·  ${cabTypeName(q.row, q.u.type)}  ·  ${fmtCut(B.W)} wide x ${fmtCut(B.H)} high x ${fmtCut(B.D)} deep, without doors${g.labels.length > 1 ? `  ·  make ${g.labels.length}` : ''}`);
+  s = cabReportHead(rp, `${g.labels.join(', ')}  ·  ${cabWhat(q)}  ·  ${fmtCut(B.W)} wide x ${fmtCut(B.H)} high x ${fmtCut(B.D)} deep, without doors${g.labels.length > 1 ? `  ·  make ${g.labels.length}` : ''}`);
   // exploded view with the piece numbers
   const xm = x0 + 178, ym = y0 + 128, seen = new Set(), marks = [];
-  const sol = B.solids.map(p => ({ p, s: cabSolid(p, [0, 0, 0], 1) }));
-  for (const { p, s: v } of sol) { if (seen.has(p.no)) continue; seen.add(p.no); const top = p.b[3] - p.b[0] < B.T + 1; marks.push({ t: p.no, p: [v.c[0], top ? v.c[1] : v.c[1] - (p.b[4] - p.b[1]) / 2, v.c[2]] }); }
+  const free = q.row === 'free', sol = B.solids.map(p => ({ p, s: cabSolid(p, [0, 0, 0], 1) }));
+  for (const { p, s: v } of sol) { if (!p.no || seen.has(p.no)) continue; seen.add(p.no); const top = free ? p.b[3] - p.b[0] < B.T + 1 && p.b[4] - p.b[1] > B.T + 1 : p.b[3] - p.b[0] < B.T + 1; marks.push({ t: p.no, p: [v.c[0], top ? v.c[1] : v.c[1] - (p.b[4] - p.b[1]) / 2, v.c[2]] }); }
   s += cabFacesSVG(sol.map(x => x.s), [x0, y0, xm - 4, ym - 2], -0.6, 0.42, marks);
   // front view, and a section from the side
   const c1 = [xm + 16, y0 + 8, xm + 112, ym - 14], c2 = [xm + 138, y0 + 8, x1 - 6, ym - 14], FT = C.front.t, dd = B.D + FT;
   const kk = Math.max(cabCell(c1, B.W, B.H).k, cabCell(c2, dd, B.H).k), fix = (cell, w) => { const ox = (cell[0] + cell[2]) / 2 - w / 2 / kk, oy = (cell[1] + cell[3]) / 2 + B.H / 2 / kk; return { k: kk, X: x => r2(ox + x / kk), Y: y => r2(oy - y / kk) }; };
   const xf = fix(c1, B.W), A = frameDraw(xf); cabFrontSVG(q, xf.X, xf.Y, A.out);
   A.dimH(xf.X(0), xf.X(B.W), xf.Y(0) + 6, fmtCut(B.W)); A.dimV(xf.X(0) - 5, xf.Y(0), xf.Y(B.H), fmtCut(B.H));
-  B.fronts.filter(f => f.kind !== 'open').forEach((f, i, a) => { if (i && Math.abs(a[i - 1].z0 - f.z0) < 1) return; A.dimV(xf.X(B.W) + 5, xf.Y(f.z0), xf.Y(f.z1), fmtCut(cabFl(f.z1 - f.z0)), true); });
-  if (B.doorW) { const f = B.fronts.find(v => v.kind === 'door'); A.dimH(xf.X(f.x0), xf.X(f.x1), xf.Y(B.H) - 3, fmtCut(B.doorW), true); }
+  const fb = (B.fronts.find(f => f.kind !== 'open') || {}).u;
+  B.fronts.filter(f => f.kind !== 'open' && f.u === fb).forEach((f, i, a) => { if (i && Math.abs(a[i - 1].z0 - f.z0) < 1) return; A.dimV(xf.X(B.W) + 5, xf.Y(f.z0), xf.Y(f.z1), fmtCut(cabFl(f.z1 - f.z0)), true); });
+  if (B.doorW) { const f = B.fronts.find(v => v.kind === 'door'); A.dimH(xf.X(f.x0), xf.X(f.x1), xf.Y(B.H) - 3, fmtCut(cabFl(f.x1 - f.x0 + 0.05)), true); }
   A.text(xf.X(B.W / 2), y0 + 2, 'Front', { size: 2.8, anchor: 'middle', bold: true });
   const xs = fix(c2, dd), E = frameDraw(xs), Q = (b, cls) => E.rect(b[1] + FT, b[2], b[4] + FT, b[5], cls);
-  E.poly([[B.ff + (B.z0 ? B.kd : 0), 0], [B.D - C.box.back, 0], [B.D - C.box.back, B.H], [B.ff, B.H], [B.ff, B.z0], [B.ff + B.kd, B.z0]].map(p => [p[0] + FT, p[1]]), 'cbopen');
-  for (const p of B.solids) { const w = p.b[3] - p.b[0]; if (w < B.W * 0.2) { if (p.drawer) Q(p.b, 'cbdrw'); continue; } Q(p.b, p.front ? 'cbfront' : 'cbcut'); }
-  E.dimH(xs.X(FT), xs.X(dd), xs.Y(0) + 6, fmtCut(B.D)); if (B.z0) { E.dimV(xs.X(0) - 4, xs.Y(0), xs.Y(B.z0), fmtCut(B.z0), true); if (B.kd + B.ff > 0) E.dimH(xs.X(FT), xs.X(FT + B.ff + B.kd), xs.Y(0) + 12, fmtCut(B.ff + B.kd), true); }
-  E.text(xs.X(dd / 2), y0 + 2, 'Side, cut through', { size: 2.8, anchor: 'middle', bold: true });
+  if (free) { const lz = B.legs ? B.z0 : 0, Hb = C.free.top === 'over' ? B.H - B.T : B.H, nk = B.kd && B.z0; E.poly((nk ? [[B.ff + B.kd, 0], [B.D - C.box.back, 0], [B.D - C.box.back, Hb], [B.ff, Hb], [B.ff, B.z0], [B.ff + B.kd, B.z0]] : [[B.ff, lz], [B.D - C.box.back, lz], [B.D - C.box.back, Hb], [B.ff, Hb]]).map(p => [p[0] + FT, p[1]]), 'cbopen'); }
+  else E.poly([[B.ff + (B.z0 ? B.kd : 0), 0], [B.D - C.box.back, 0], [B.D - C.box.back, B.H], [B.ff, B.H], [B.ff, B.z0], [B.ff + B.kd, B.z0]].map(p => [p[0] + FT, p[1]]), 'cbopen');
+  for (const p of B.solids) { const w = p.b[3] - p.b[0]; if (p.up || p.bay > 0) continue; if (free ? p.drawer && w < B.T + 1 : w < B.W * 0.2) { if (p.drawer) Q(p.b, 'cbdrw'); continue; } Q(p.b, p.front ? 'cbfront' : 'cbcut'); }
+  E.dimH(xs.X(FT), xs.X(dd), xs.Y(0) + 6, fmtCut(B.D)); if (B.z0) { E.dimV(xs.X(0) - 4, xs.Y(0), xs.Y(B.z0), fmtCut(B.z0), true); if (free ? B.kd > 0 : B.kd + B.ff > 0) E.dimH(xs.X(FT), xs.X(FT + B.ff + B.kd), xs.Y(0) + 12, fmtCut(B.ff + B.kd), true); }
+  E.text(xs.X(dd / 2), y0 + 2, free && B.bays.length > 1 ? 'Side, cut through section 1' : 'Side, cut through', { size: 2.8, anchor: 'middle', bold: true });
   s += A.out.join('') + E.out.join('') + txt(x1 - 3, ym - 3, scaleText(kk), { size: 2.4, anchor: 'end', cls: 'tc' });
   // pieces and steps
   const np = B.parts.length, rh = Math.min(4.6, (y1 - ym - 2) / (np + 1)), fs = Math.min(2.5, rh * 0.62), cw = [8, 40, 10, 26, 26, 18, 62]; let y = ym + rh;
   const tr = (r, b) => { let x = x0; r.forEach((t, j) => { s += txt(x, y - rh * 0.28, wrapText(t, cw[j] * 1.25, fs)[0] + (wrapText(t, cw[j] * 1.25, fs).length > 1 ? '...' : ''), { size: fs, bold: b || !j }); x += cw[j]; }); s += `<line class="frame2" x1="${x0}" y1="${r2(y)}" x2="${x0 + 190}" y2="${r2(y)}"/>`; y += rh; };
   tr(['No.', 'Piece', 'Qty', 'Length', 'Width', 'Thick', 'Notes'], true);
   B.parts.forEach((p, i) => tr([String(i + 1), p.name, String(p.qty), fmtCut(p.l), fmtCut(p.w), cabThick(p.t), p.note]));
-  const steps = cabSteps(C, q), sx = xm + 20, sw = x1 - sx - 6; let sf = 2.6, lines;
+  const steps = free ? cabFreeSteps(C, B) : cabSteps(C, q), sx = xm + 20, sw = x1 - sx - 6; let sf = 2.6, lines;
   for (;;) { lines = steps.map(t => wrapText(t, sw * 1.12, sf)); if (lines.reduce((a, l) => a + l.length * sf * 1.42 + 0.9, 0) <= y1 - ym - 1 || sf < 1.8) break; sf -= 0.1; }
   y = ym + sf + 0.5; lines.forEach((l, i) => { s += txt(sx, y, String(i + 1) + '.', { size: sf, bold: true }); l.forEach(t => { s += txt(sx + 6, y, t, { size: sf }); y += sf * 1.42; }); y += 0.9; });
   return s;
@@ -231,7 +301,7 @@ async function cabExportXlsx() {
   const sheets = [], used = new Set();
   const nm = s => { const b = s.replace(/[\\/?*\[\]:]/g, ' '); let n = b.slice(0, 31), i = 2; while (used.has(n)) n = b.slice(0, 27) + ' ' + i++; used.add(n); return n; };
   for (const { C, L } of list) {
-    sheets.push({ name: nm('Cabinets ' + C.name), rows: [['No.', 'Type', 'Width', 'Height', 'Depth']].concat(L.cabs.map(q => [q.label, cabTypeName(q.row, q.u.type), fmtCut(q.B.W), fmtCut(q.B.H), fmtCut(q.B.D)])) });
+    sheets.push({ name: nm('Cabinets ' + C.name), rows: [['No.', 'Type', 'Width', 'Height', 'Depth']].concat(L.cabs.map(q => [q.label, cabWhat(q), fmtCut(q.B.W), fmtCut(q.B.H), fmtCut(q.B.D)])) });
     sheets.push({ name: nm('Cut list ' + C.name), rows: [['No.', 'Material', 'Piece', 'Qty', 'Length', 'Width', 'Thickness', 'Length (mm)', 'Width (mm)', 'Cabinets', 'Notes']].concat(L.cuts.map(c => [c.no, cabMatName(C, c.mat), c.name, c.qty, fmtCut(c.l), fmtCut(c.w), cabThick(c.t), +c.l.toFixed(1), +c.w.toFixed(1), c.cabs.join(', '), c.note])) });
     sheets.push({ name: nm('Materials ' + C.name), rows: [['Item', 'Size or type', 'Qty', 'Notes']].concat(cabMaterials(C, L), L.boards.length ? [['Cutting the boards', '', '', '']].concat(cabBoardRows(L)) : []) });
   }

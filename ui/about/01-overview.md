@@ -11,7 +11,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 | **Panel layouts** | Enclosures drawn to scale with DIN rails, wire ducts and device footprints |
 | **Framing and decks** | Small buildings, framed walls and decks with their framing drawings, lumber lists and 3D views |
 | **Tile layouts** | Floors and walls laid out in tile, with cut lists and tile orders |
-| **Cabinets** | Base and wall cabinets on a wall, with build plans, cut lists and sheet cutting layouts |
+| **Cabinets** | Base and wall cabinets on a wall, bookcases and freestanding cabinets, with build plans, cut lists and sheet cutting layouts |
 | **Reports** | Generated and custom reports, PDF, Excel, CSV and DXF output |
 
 ## Principles
@@ -35,7 +35,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 | [Framing](/about/framing) | Buildings and framed walls, splicing, lumber and building views |
 | [Decks](/about/decks) | Deck kinds, span tables, decking, stairs, guards and hardware |
 | [Tile layouts](/about/tile-layouts) | Surfaces, patterns, cuts and tile orders |
-| [Cabinets](/about/wall-cabinets) | Filling a wall, sizes, construction, build plans and cut lists |
+| [Cabinets](/about/wall-cabinets) | Filling a wall, bookcases and freestanding cabinets, sizes, construction, build plans and cut lists |
 | [Reports and output](/about/reports) | Generated and custom reports, export and import |
 | [Accounts and sharing](/about/accounts) | Sign-in, projects on the server, sharing, editing and storage |
 | [Technical](/about/technical) | Architecture, updates and third-party components |

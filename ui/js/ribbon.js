@@ -263,10 +263,10 @@ const DEFAULT_RIBBON = [
     { name: 'History', items: ['undo', 'redo'] },
   ] },
   { id: 'cabinets', name: 'Cabinets', contextual: true, ctx: 'cab', groups: [
-    { name: 'Wall', items: ['cabSizeDlg', 'cabFill', 'cabMatch'] },
-    { name: 'Cabinets', items: ['selectMode', 'cabAddBase', 'cabAddWall', 'cabLeft', 'cabRight', 'delSel'] },
+    { name: 'Sizes', items: ['cabSizeDlg', 'cabFill', 'cabMatch'] },
+    { name: 'Cabinets', items: ['selectMode', 'cabAddBase', 'cabAddWall', 'cabAddSection', 'cabLeft', 'cabRight', 'delSel'] },
     { name: 'Construction', items: ['cabBoxDlg', 'cabFrontDlg', 'cabSheetDlg'] },
-    { name: 'New', items: ['newCabinets', 'dupPage'] },
+    { name: 'New', items: ['newCabinets', 'newBookcase', 'newFreeCabinet', 'dupPage'] },
     { name: 'Output', items: ['cabGoPlans', 'cabGoCuts', 'cabGoMat', 'cabExportXlsx', 'exportPDF'] },
     { name: 'History', items: ['undo', 'redo'] },
   ] },
@@ -405,7 +405,7 @@ function customizeRibbon() {
 }
 
 // ---------- preferences (prefs.json, kept per user on the server) ----------
-const RIBBON_LAYOUT = 2; // raise when DEFAULT_RIBBON changes
+const RIBBON_LAYOUT = 3; // raise when DEFAULT_RIBBON changes
 async function loadPrefs() {
   try { const t = await host.readData('prefs.json'); if (t) Object.assign(PREFS, JSON.parse(t)); } catch (e) {}
   // a new default ribbon replaces the saved one, so new buttons always show up; other updates keep it

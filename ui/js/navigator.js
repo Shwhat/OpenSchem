@@ -226,7 +226,7 @@ function renderPageTabs() {
 
 // ---------- right-click menu on the navigator ----------
 // New page makes the kind of page you are looking at; the arrow next to it picks another kind
-const NEW_PAGE_KINDS = [['Schematic page', 'addPage'], ['Floor plan page', 'addFloorPage'], ['Panel layout page', 'newLayoutPage'], ['Building (framing)', 'newBuilding'], ['Framed wall', 'newFramedWall'], ['Deck', 'newDeck'], ['Tile layout', 'newTileLayout'], ['Cabinets', 'newCabinets'], ['Custom report', 'newCustomReport']];
+const NEW_PAGE_KINDS = [['Schematic page', 'addPage'], ['Floor plan page', 'addFloorPage'], ['Panel layout page', 'newLayoutPage'], ['Building (framing)', 'newBuilding'], ['Framed wall', 'newFramedWall'], ['Deck', 'newDeck'], ['Tile layout', 'newTileLayout'], ['Cabinets on a wall', 'newCabinets'], ['Bookcase', 'newBookcase'], ['Freestanding cabinet', 'newFreeCabinet'], ['Custom report', 'newCustomReport']];
 function newPageAct(pg = page()) { return pg && pg.custom ? 'newCustomReport' : pg && !pg.report ? (isFloor(pg) ? 'addFloorPage' : isLayout(pg) ? 'newLayoutPage' : isFrame(pg) ? 'newBuilding' : isTile(pg) ? 'newTileLayout' : isCab(pg) ? 'newCabinets' : 'addPage') : 'addPage'; }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-newpagemenu]'); if (!b) return;
