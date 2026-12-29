@@ -113,6 +113,14 @@ This branch runs OpenSchem as a web server in a Docker container (amd64 and arm6
 - The page shows every tile (cut tiles shaded, too-thin cuts in red), the starting tile, and the chalk lines with their position measured from the walls
 - Report pages per layout: a tile cut list (each cut's size and shape, equal cuts grouped, straight cuts taken from offcuts where they fit) and a tile order (full and cut tiles, boxes with 10% waste or 15% for diagonal and herringbone, grout and thinset estimates), also as Excel
 
+**Cabinets**
+- Cabinet pages for base and wall cabinets on one wall: New page > Cabinets for a typed wall length and depth, Cabinets on wall for a selected floor plan wall (measured from wall face to wall face), or Cabinets on this wall on a framing wall elevation. Linked cabinets follow their wall
+- The wall is filled with equal cabinets, with filler strips at the ends and doors and windows left free. Each cabinet can have its own width, depth, wall cabinet height, type, doors, drawers and shelves; cabinets without a width of their own share the rest of the wall. The line between two cabinets can be dragged
+- Types: drawer over doors, doors, one to six drawers, sink, open shelves, and open spaces for a dishwasher, range or refrigerator (the countertop stops at a range)
+- Face frame or frameless construction with slab or shaker doors, the real plywood thickness, toe kick, countertop, overlay and gaps
+- The page shows the front and a plan with dimensions; cabinets that do not fit, cover a window or have long shelves are explained in plain words and listed by the project check
+- Reports: build plans (the whole wall in 3D, then a page for each different cabinet with its pieces pulled apart and numbered, front and side views, a piece table and building steps), a cut list, sheet cutting layouts with straight cuts and the saw cut allowed for, and materials (sheets, boards, countertop, hinges, slides, screws), also as Excel
+
 **Parts and loads**
 - Parts database in the data folder (part number, manufacturer, order number, type number, description, category, technical data, price, watts, datasheet, size) with search, CSV import and export, and a picker in device properties
 - Part numbers follow the convention manufacturer code plus order number (PXC.3031212, SIE.3RT2015-1BB41). The part number is built from the two and is the unique key: saving a part that already exists offers to open the existing one, and a CSV import that contains existing parts asks once whether to skip or replace them

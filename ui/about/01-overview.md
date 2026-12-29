@@ -1,6 +1,6 @@
 # Overview
 
-OpenSchem is an electrical design program for industrial control panels and residential wiring, with floor plans, building framing, decks and tile layouts in the same project. It runs on a server in Docker and is used from a web browser.
+OpenSchem is an electrical design program for industrial control panels and residential wiring, with floor plans, building framing, decks, tile layouts and cabinets in the same project. It runs on a server in Docker and is used from a web browser.
 
 | Area | What it holds |
 |---|---|
@@ -11,6 +11,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 | **Panel layouts** | Enclosures drawn to scale with DIN rails, wire ducts and device footprints |
 | **Framing and decks** | Small buildings, framed walls and decks with their framing drawings, lumber lists and 3D views |
 | **Tile layouts** | Floors and walls laid out in tile, with cut lists and tile orders |
+| **Cabinets** | Base and wall cabinets on a wall, with build plans, cut lists and sheet cutting layouts |
 | **Reports** | Generated and custom reports, PDF, Excel, CSV and DXF output |
 
 ## Principles
@@ -20,7 +21,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 3. **Bundled assets.** Fonts, scripts, symbols and styles ship with the program.
 4. **One project, one file.** A project is a single `.osp` file that can be downloaded and imported on any OpenSchem server.
 5. **One standard per project.** Each project uses IEC 60617 or NFPA 79, chosen when it is created.
-6. **Suggestions, not approvals.** Framing, deck and tile sizes follow published tables and common practice. The local building department has the final say.
+6. **Suggestions, not approvals.** Framing, deck, tile and cabinet sizes follow published tables and common practice. The local building department has the final say.
 
 ## In this guide
 
@@ -34,6 +35,7 @@ OpenSchem is an electrical design program for industrial control panels and resi
 | [Framing](/about/framing) | Buildings and framed walls, splicing, lumber and building views |
 | [Decks](/about/decks) | Deck kinds, span tables, decking, stairs, guards and hardware |
 | [Tile layouts](/about/tile-layouts) | Surfaces, patterns, cuts and tile orders |
+| [Cabinets](/about/wall-cabinets) | Filling a wall, sizes, construction, build plans and cut lists |
 | [Reports and output](/about/reports) | Generated and custom reports, export and import |
 | [Accounts and sharing](/about/accounts) | Sign-in, projects on the server, sharing, editing and storage |
 | [Technical](/about/technical) | Architecture, updates and third-party components |

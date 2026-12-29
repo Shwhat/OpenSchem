@@ -603,6 +603,47 @@ tr.pb-share td{background:var(--panel)}
 :root[data-sheet=dark] #canvas .tlwall{stroke:#e2e6eb}
 :root[data-sheet=dark] #canvas .tlhole,:root[data-sheet=dark] #canvas .tlcut{fill:#1e2228}
 :root[data-sheet=dark] #canvas .tlchalk,:root[data-sheet=dark] #canvas .tlstp,:root[data-sheet=dark] #canvas .tlst{stroke:#8fb3ff}
+/* cabinets */
+.cbwall{fill:#fbfaf7;stroke:#5d6775;stroke-width:.25}
+.cbwallp{fill:#b9bfc8;stroke:#5d6775;stroke-width:.15}
+.cbhole{fill:#eaf2f8;stroke:#5d6775;stroke-width:.2;stroke-dasharray:1.2,.7}
+.cbbox{fill:#ecd3a6;stroke:#7a5a2e;stroke-width:.2}
+.cbkick{fill:#8a6a44;stroke:#5c3d17;stroke-width:.15}
+.cbopen{fill:#f6ead0;stroke:#7a5a2e;stroke-width:.15}
+.cbfront{fill:#dfe6ee;stroke:#2b3442;stroke-width:.2}
+.cbpanel{fill:#cbd5df;stroke:#5d6775;stroke-width:.12}
+.cbswing{fill:none;stroke:#7d8794;stroke-width:.12;stroke-dasharray:1.2,.8}
+.cbfill{fill:#c4914f;stroke:#5a4220;stroke-width:.15}
+.cbgap{fill:rgba(125,135,148,.08);stroke:#7d8794;stroke-width:.2;stroke-dasharray:1.4,.9}
+.cbtop{fill:#8d949c;stroke:#2b3442;stroke-width:.2}
+.cbtopp{fill:none;stroke:#2b3442;stroke-width:.3;pointer-events:none}
+.cbupper{fill:rgba(223,230,238,.45);stroke:#5d6775;stroke-width:.2;stroke-dasharray:1.4,.8}
+.cbcut{fill:#d9b37a;stroke:#5a4220;stroke-width:.2}
+.cbdrw{fill:rgba(217,179,122,.35);stroke:#8a6d1d;stroke-width:.15;stroke-dasharray:1,.6}
+.cblbl{fill:#1d232c}
+.cbu{cursor:pointer}
+.cbhit{fill:transparent;stroke:none;pointer-events:all}
+.cbhit.on{fill:rgba(31,111,255,.1);stroke:#1f6fff;stroke-width:.6}
+.cbedge{fill:transparent;cursor:ew-resize;pointer-events:all}
+.cbedge:hover{fill:rgba(31,111,255,.45)}
+.cbsheet{fill:#f7f3ea;stroke:#1d232c;stroke-width:.35}
+.cbpc{fill:#ecd3a6;stroke:#5a4220;stroke-width:.2}
+.cbmark{fill:#fff;stroke:#1f5fbf;stroke-width:.3}
+.cbmarkt{fill:#1f5fbf}
+:root[data-sheet=dark] #canvas .cbwall{fill:#262b33;stroke:#9aa5b3}
+:root[data-sheet=dark] #canvas .cbwallp{fill:#4a525e}
+:root[data-sheet=dark] #canvas .cbhole{fill:#25303b;stroke:#9aa5b3}
+:root[data-sheet=dark] #canvas .cbbox,:root[data-sheet=dark] #canvas .cbpc,:root[data-sheet=dark] #canvas .cbcut{fill:#5a4a33;stroke:#c9a46a}
+:root[data-sheet=dark] #canvas .cbopen{fill:#3d3527;stroke:#c9a46a}
+:root[data-sheet=dark] #canvas .cbsheet{fill:#2a2720;stroke:#e2e6eb}
+:root[data-sheet=dark] #canvas .cbfront{fill:#3b4653;stroke:#aeb8c4}
+:root[data-sheet=dark] #canvas .cbpanel{fill:#2f3944;stroke:#8b95a1}
+:root[data-sheet=dark] #canvas .cbtop{fill:#7d858f;stroke:#e2e6eb}
+:root[data-sheet=dark] #canvas .cbtopp{stroke:#e2e6eb}
+:root[data-sheet=dark] #canvas .cbupper{fill:rgba(90,105,122,.3);stroke:#9aa5b3}
+:root[data-sheet=dark] #canvas .cblbl{fill:#e2e6eb}
+:root[data-sheet=dark] #canvas .cbmark{fill:#1e2228;stroke:#8fb3ff}
+:root[data-sheet=dark] #canvas .cbmarkt{fill:#8fb3ff}
 /* decks */
 .dkhouse{fill:#e8e2d6;stroke:#5d6775;stroke-width:.25}
 .dkoutline{fill:none;stroke:#1d232c;stroke-width:.4}
